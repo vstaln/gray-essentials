@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.2] - 2026-11-29
+
+### Fixed
+- **The update notice no longer lingers after you update.** The cached "ready" version is compared with the installed one, so `✦ 0.2.39 ready` disappears once 0.2.39 is running.
+
+### Changed
+- **The usage-limit resume notice is a card.** "Resuming in 2h 27m" shows over a dim "usage limit reset" line.
+
 ## [0.6.1] - 2026-11-29
 
 ### Fixed
