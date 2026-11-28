@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.1] - 2026-11-29
+
+### Fixed
+- **Questions always reach the user.** `request_user_input` no longer offers `blocking: false`. Gray resolves non-blocking asks without drawing them, so those questions were never shown while the model was told "no answer yet". Every question is now displayed and waits for an answer.
+- **`gray secrets list` aligns its columns.** The NAME column is sized to the longest name.
+
 ## [0.6.0] - 2026-11-28
 
 ### Added
