@@ -27,10 +27,7 @@ pub fn turn_end(host: &Arc<Host>, params: &Value) {
     };
     let due = resets_at.max(crate::paths::now()) + CONTINUE_GRACE;
     let wait = due.saturating_sub(crate::paths::now());
-    host.say(&format!(
-        "\u{b7} resuming in {} \u{b7} usage limit reset",
-        span(wait)
-    ));
+    host.say_card("usage limit reset", &format!("Resuming in {}", span(wait)));
     let host = Arc::clone(host);
     std::thread::spawn(move || {
         while TURN_GEN.load(Ordering::Relaxed) == armed {
