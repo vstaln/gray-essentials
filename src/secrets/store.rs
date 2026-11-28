@@ -110,8 +110,15 @@ pub fn mark_used(names: &[String]) {
 
 pub fn table(session: &[String]) -> String {
     let index = index();
+    let width = index
+        .keys()
+        .chain(session.iter())
+        .map(|n| n.chars().count())
+        .max()
+        .unwrap_or(0)
+        .max(4);
     let mut rows = vec![format!(
-        "{:<24} {:<10} {:<21} {}",
+        "{:<width$} {:<10} {:<21} {}",
         "NAME", "LIFETIME", "CREATED", "LAST USED"
     )];
     for (name, meta) in &index {
@@ -122,14 +129,14 @@ pub fn table(session: &[String]) -> String {
                 .to_string()
         };
         rows.push(format!(
-            "{name:<24} {:<10} {:<21} {}",
+            "{name:<width$} {:<10} {:<21} {}",
             "permanent",
             field("created"),
             field("last_used")
         ));
     }
     for name in session.iter().filter(|n| !index.contains_key(*n)) {
-        rows.push(format!("{name:<24} {:<10} {:<21} -", "session", "-"));
+        rows.push(format!("{name:<width$} {:<10} {:<21} -", "session", "-"));
     }
     if rows.len() == 1 {
         return "no secrets stored".to_string();
