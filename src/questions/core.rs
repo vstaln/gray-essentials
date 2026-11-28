@@ -64,12 +64,6 @@ pub const OTHER_OPTION_LABEL: &str = "None of the above";
 /// modal, a stdin prompt, a chat form), so the text names none of them.
 pub const OTHER_OPTION_DESCRIPTION: &str = "Optionally, add details in your own words.";
 
-/// Tool result for a `blocking:false` call that resolves without user
-/// input. The wire has no late-answer channel — the host auto-resolves
-/// non-blocking asks (`{"answers": {}}`) and `host/say` never reaches the
-/// model — so the honest answer is "not yet".
-pub const NO_ANSWER_YET: &str = "no answer yet — keep working; ask again later if still needed";
-
 pub const MAX_QUESTIONS: usize = 12;
 pub const MAX_OPTIONS: usize = 20;
 
@@ -182,10 +176,6 @@ pub fn tool_definition() -> serde_json::Value {
                         "required": ["id", "header", "question"],
                         "additionalProperties": false
                     }
-                },
-                "blocking": {
-                    "type": "boolean",
-                    "description": "Wait for answers before continuing (default true). When false the call returns at once without waiting for the user, reporting \"no answer yet\"; call again with blocking true once the answer is needed."
                 }
             },
             "required": ["questions"],
