@@ -458,9 +458,20 @@ fn save_check(g: &GrayCheck) -> Option<String> {
     ready
 }
 
+fn still_newer(ready: String) -> Option<String> {
+    let installed = run_cmd(&sv(&[&paths::gray_bin(), "--version"]), CHECK_TTL);
+    match version_token(&first_line(&installed.text)) {
+        Some(cur) if installed.ok && !newer(&ready, &cur) => None,
+        _ => Some(ready),
+    }
+}
+
 pub fn ready_version() -> Option<String> {
     let v: Value = serde_json::from_str(&std::fs::read_to_string(check_path()).ok()?).ok()?;
-    v.get("ready").and_then(Value::as_str).map(str::to_string)
+    v.get("ready")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .and_then(still_newer)
 }
 
 pub fn notify(host: &Host) {
@@ -473,7 +484,11 @@ pub fn notify(host: &Host) {
                 .is_some_and(|at| paths::now().saturating_sub(at) < 6 * 3600)
         });
     let ready = match cached {
-        Some(v) => v.get("ready").and_then(Value::as_str).map(str::to_string),
+        Some(v) => v
+            .get("ready")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .and_then(still_newer),
         None => {
             let g = gray_check();
             if !g.ok {
