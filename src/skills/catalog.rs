@@ -1,5 +1,4 @@
 //! Skill discovery and the listing the model sees. Claude Code's scheme: every
-//! skill name always appears; descriptions share a budget of 0.4% of the context
 //! window, split evenly from the most-used down, so a crowded catalog clips
 //! descriptions instead of dropping them. The `skill` tool loads a
 //! body by name, so the listing carries no paths.
@@ -344,7 +343,6 @@ impl State {
     }
 }
 
-/// 0.4% of the context window, in characters. GRAY_SKILL_CHAR_BUDGET overrides.
 pub fn char_budget() -> usize {
     if let Some(n) = env_usize("GRAY_SKILL_CHAR_BUDGET") {
         return n;
