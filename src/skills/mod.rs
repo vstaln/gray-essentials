@@ -883,7 +883,15 @@ fn tool_skill(args: &Value, cwd: &Path) -> Result<String, String> {
     let skills = catalog::discover(cwd);
     let state = catalog::State::load();
     let Some(skill) = skills.iter().find(|s| s.name == name && state.offered(s)) else {
-        return Err(format!("no skill '{name}' available"));
+        let found = catalog::matches(&skills, &state, name, 8);
+        return Err(if found.is_empty() {
+            format!("no skill '{name}' available")
+        } else {
+            format!(
+                "no skill '{name}' available; closest matches (call skill again with an exact name):\n{}",
+                found.join("\n")
+            )
+        });
     };
     let text = std::fs::read_to_string(&skill.path)
         .map_err(|e| format!("failed to read {}: {e}", skill.path.display()))?;
