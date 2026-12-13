@@ -379,7 +379,55 @@ fn placeholders(command: &str) -> Vec<(usize, usize, String)> {
     out
 }
 
-fn substitute(command: &str, spots: &[(usize, usize, String)]) -> String {
+struct Heredoc {
+    delim: String,
+    quoted: bool,
+    strip_tabs: bool,
+}
+
+fn heredoc_at(command: &str, i: usize) -> Option<(Heredoc, usize)> {
+    let rest = &command[i..];
+    if !rest.starts_with("<<") || rest.starts_with("<<<") {
+        return None;
+    }
+    let mut j = i + 2;
+    let strip_tabs = command[j..].starts_with('-');
+    if strip_tabs {
+        j += 1;
+    }
+    while command[j..].starts_with([' ', '\t']) {
+        j += 1;
+    }
+    let first = command[j..].chars().next()?;
+    let (delim, quoted, end) = if first == '\'' || first == '"' {
+        let close = command[j + 1..].find(first)?;
+        (
+            command[j + 1..j + 1 + close].to_string(),
+            true,
+            j + close + 2,
+        )
+    } else {
+        let backslash = first == '\\';
+        let from = if backslash { j + 1 } else { j };
+        let len = command[from..]
+            .find(|c: char| c.is_whitespace() || ";&|<>()".contains(c))
+            .unwrap_or(command.len() - from);
+        if len == 0 {
+            return None;
+        }
+        (command[from..from + len].to_string(), backslash, from + len)
+    };
+    Some((
+        Heredoc {
+            delim,
+            quoted,
+            strip_tabs,
+        },
+        end,
+    ))
+}
+
+fn substitute(command: &str, spots: &[(usize, usize, String)]) -> (String, bool) {
     #[derive(Clone, Copy, PartialEq)]
     enum Q {
         None,
@@ -389,26 +437,73 @@ fn substitute(command: &str, spots: &[(usize, usize, String)]) -> String {
     let mut out = String::with_capacity(command.len() + 32);
     let mut q = Q::None;
     let mut escaped = false;
+    let mut blocked = false;
     let mut next = spots.iter().peekable();
+    let mut pending: std::collections::VecDeque<Heredoc> = std::collections::VecDeque::new();
+    let mut body: Option<Heredoc> = None;
     let mut i = 0;
     while i < command.len() {
         if let Some((start, end, name)) = next.peek().copied()
             && *start == i
         {
-            out.push_str(&match q {
-                Q::None => format!("\"${{{name}}}\""),
-                Q::Double => format!("${{{name}}}"),
-                Q::Single => format!("'\"${{{name}}}\"'"),
-            });
+            match (&body, q) {
+                (Some(h), _) if h.quoted => {
+                    blocked = true;
+                    out.push_str(&format!("${{{name}}}"));
+                }
+                (Some(_), _) => out.push_str(&format!("${{{name}}}")),
+                (None, Q::None) => out.push_str(&format!("\"${{{name}}}\"")),
+                (None, Q::Double) => out.push_str(&format!("${{{name}}}")),
+                (None, Q::Single) => out.push_str(&format!("'\"${{{name}}}\"'")),
+            }
             i = *end;
             next.next();
             escaped = false;
+            continue;
+        }
+        if let Some(h) = &body {
+            let at_line_start = i == 0 || command.as_bytes()[i - 1] == b'\n';
+            if at_line_start {
+                let line_end = command[i..].find('\n').map_or(command.len(), |n| i + n);
+                let line = &command[i..line_end];
+                let line = if h.strip_tabs {
+                    line.trim_start_matches('\t')
+                } else {
+                    line
+                };
+                if line == h.delim {
+                    out.push_str(&command[i..line_end]);
+                    i = line_end;
+                    body = pending.pop_front();
+                    continue;
+                }
+            }
+            let c = command[i..].chars().next().unwrap_or_default();
+            out.push(c);
+            i += c.len_utf8();
             continue;
         }
         let c = command[i..].chars().next().unwrap_or_default();
         if escaped {
             escaped = false;
         } else {
+            match (q, c) {
+                (Q::None, '<') => {
+                    if let Some((h, end)) = heredoc_at(command, i) {
+                        pending.push_back(h);
+                        out.push_str(&command[i..end]);
+                        i = end;
+                        continue;
+                    }
+                }
+                (Q::None, '\n') if !pending.is_empty() => {
+                    out.push('\n');
+                    i += 1;
+                    body = pending.pop_front();
+                    continue;
+                }
+                _ => {}
+            }
             match (q, c) {
                 (Q::None | Q::Double, '\\') => escaped = true,
                 (Q::None, '\'') => q = Q::Single,
@@ -421,7 +516,11 @@ fn substitute(command: &str, spots: &[(usize, usize, String)]) -> String {
         out.push(c);
         i += c.len_utf8();
     }
-    out
+    (out, blocked)
+}
+
+fn quoted_heredoc_deny_msg() -> String {
+    "gray-secrets blocked this command: {{secret:NAME}} inside a heredoc whose delimiter is quoted (<<'EOF') cannot be expanded by the shell. Use an unquoted delimiter (<<EOF), or run `gray secrets exec --env NAME -- cmd` and read $NAME.".into()
 }
 
 fn secret_tool_deny_msg() -> String {
@@ -469,6 +568,9 @@ pub fn precheck(params: &Value) -> Option<Value> {
     names.dedup();
     if let Some(bad) = names.iter().find(|n| !util::valid_name(n)) {
         return Some(deny(invalid_name_deny_msg(bad)));
+    }
+    if substitute(command, &spots).1 {
+        return Some(deny(quoted_heredoc_deny_msg()));
     }
     let st = state();
     for name in &names {
@@ -556,7 +658,10 @@ pub fn tool_before(params: &Value) -> Value {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "gray-essentials".into());
-    let inner = substitute(command, &spots);
+    let (inner, blocked) = substitute(command, &spots);
+    if blocked {
+        return deny(quoted_heredoc_deny_msg());
+    }
     let rewritten = format!(
         "{prefix}{} exec --env {} -- bash -c {}",
         util::shell_quote(&exe),
