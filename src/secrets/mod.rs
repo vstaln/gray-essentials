@@ -25,7 +25,7 @@ mod fallback {
     pub fn tool_def() -> Value {
         json!({
             "name": TOOL_NAME,
-            "description": "Ask the user for a secret (API key, password, token) via a masked prompt. The value is stored in the keyring or kept in session memory and is never shown to the model; use {{secret:NAME}} in bash commands to reference it.",
+            "description": "Ask the user for a secret (API key, password, token) via a masked prompt. The value is stored in the keyring or kept in session memory and is never shown to the model; use {{secret:NAME}} in bash commands to reference it (for quoted heredocs like <<'EOF', pass it as `NAME={{secret:NAME}} cmd <<'EOF'` and read `NAME` from the environment).",
             "parameters": {
                 "type": "object",
                 "properties": {

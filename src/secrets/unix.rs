@@ -200,7 +200,7 @@ fn raw_manifest() -> Value {
         "tools": [{
             "name": "secret_request",
             "label": "Secret",
-            "description": "Ask the user for a secret (API key, password, token) by name. The user types it into a masked prompt in gray's terminal; you never see the value. Returns {name, status} where status is stored (saved in the keyring), session (kept for this session only) or declined. Afterwards reference it in bash commands as {{secret:NAME}}; the value is injected at run time and masked as <secret:NAME> in output. Never ask the user to paste a secret into the chat.",
+            "description": "Ask the user for a secret (API key, password, token) by name. The user types it into a masked prompt in gray's terminal; you never see the value. Returns {name, status} where status is stored (saved in the keyring), session (kept for this session only) or declined. Afterwards reference it in bash commands as {{secret:NAME}}; the value is injected at run time and masked as <secret:NAME> in output. For quoted heredocs (<<'EOF'), pass it before the heredoc (`NAME={{secret:NAME}} python3 - <<'EOF'`) and read `NAME` from the environment instead of putting {{secret:NAME}} inside the heredoc. Never ask the user to paste a secret into the chat.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -520,7 +520,7 @@ fn substitute(command: &str, spots: &[(usize, usize, String)]) -> (String, bool)
 }
 
 fn quoted_heredoc_deny_msg() -> String {
-    "gray-secrets blocked this command: {{secret:NAME}} inside a heredoc whose delimiter is quoted (<<'EOF') cannot be expanded by the shell. Use an unquoted delimiter (<<EOF), or run `gray secrets exec --env NAME -- cmd` and read $NAME.".into()
+    "gray-secrets blocked this command: {{secret:NAME}} inside a quoted heredoc (<<'EOF') cannot be expanded by the shell. Pass it before the heredoc (`NAME={{secret:NAME}} cmd <<'EOF'`) and read `NAME` from the environment, or use an unquoted delimiter (<<EOF).".into()
 }
 
 fn secret_tool_deny_msg() -> String {
