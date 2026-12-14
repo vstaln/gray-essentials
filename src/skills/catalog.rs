@@ -1,5 +1,4 @@
 //! Skill discovery and the listing the model sees. Claude Code's scheme: every
-//! skill name always appears; descriptions share a budget of 1% of the context
 //! window, split evenly from the most-used down, so a crowded catalog clips
 //! descriptions instead of dropping them. The `skill` tool loads a
 //! body by name, so the listing carries no paths.
@@ -11,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 const MAX_DESCRIPTION_CHARS: usize = 1536;
-const MIN_DESCRIPTION_CHARS: usize = 24;
+const MIN_DESCRIPTION_CHARS: usize = 60;
 const DEFAULT_CONTEXT_WINDOW: usize = 200_000;
 const CHARS_PER_TOKEN: usize = 4;
 
@@ -344,7 +343,6 @@ impl State {
     }
 }
 
-/// 1% of the context window, in characters. GRAY_SKILL_CHAR_BUDGET overrides.
 pub fn char_budget() -> usize {
     if let Some(n) = env_usize("GRAY_SKILL_CHAR_BUDGET") {
         return n;
@@ -356,7 +354,7 @@ pub fn char_budget() -> usize {
                 .map(|n| n as usize)
         })
         .unwrap_or(DEFAULT_CONTEXT_WINDOW);
-    window / 100 * CHARS_PER_TOKEN
+    window / 250 * CHARS_PER_TOKEN
 }
 
 fn env_usize(key: &str) -> Option<usize> {
@@ -379,7 +377,11 @@ pub fn listing(skills: &[Skill], state: &State, budget: usize) -> Option<String>
     let mut left = budget.saturating_sub(names);
     let mut described = HashMap::new();
     let count = by_use.len();
+    let all_fit = left / count >= MIN_DESCRIPTION_CHARS + 2;
     for (i, skill) in by_use.into_iter().enumerate() {
+        if !all_fit {
+            break;
+        }
         let share = (left / (count - i)).saturating_sub(2);
         if share < MIN_DESCRIPTION_CHARS {
             continue;
@@ -395,7 +397,7 @@ pub fn listing(skills: &[Skill], state: &State, budget: usize) -> Option<String>
     }
 
     let mut out = String::from(
-        "Skills: when a task matches one, call the `skill` tool with its name before acting. Skills listed without a description are just as available.\n<available_skills>\n",
+        "Skills: when a task matches one, call the `skill` tool with its name before acting. Skills listed without a description are just as available; call `skill` with a keyword instead of a name to see matching descriptions.\n<available_skills>\n",
     );
     for skill in offered {
         out.push_str("- ");
@@ -408,6 +410,42 @@ pub fn listing(skills: &[Skill], state: &State, budget: usize) -> Option<String>
     }
     out.push_str("</available_skills>");
     Some(out)
+}
+
+pub fn matches(skills: &[Skill], state: &State, query: &str, limit: usize) -> Vec<String> {
+    let words: Vec<String> = query
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let mut scored: Vec<(usize, &Skill)> = skills
+        .iter()
+        .filter(|s| state.offered(s))
+        .filter_map(|s| {
+            let name = s.name.to_lowercase();
+            let desc = s.description.to_lowercase();
+            let score: usize = words
+                .iter()
+                .map(|w| {
+                    if name.contains(w.as_str()) {
+                        3
+                    } else {
+                        usize::from(desc.contains(w.as_str()))
+                    }
+                })
+                .sum();
+            (score > 0).then_some((score, s))
+        })
+        .collect();
+    scored.sort_by_key(|(score, s)| (std::cmp::Reverse(*score), s.name.clone()));
+    scored
+        .into_iter()
+        .take(limit)
+        .map(|(_, s)| format!("{}: {}", s.name, super::clip(&s.description, 200)))
+        .collect()
 }
 
 pub fn validate_args(skill: &Skill, args: &str) -> Result<(), String> {
@@ -513,16 +551,16 @@ mod tests {
     #[test]
     fn every_name_survives_and_descriptions_share_the_budget() {
         let skills = [
-            skill("alpha", &"a".repeat(90)),
-            skill("beta", &"b".repeat(90)),
+            skill("alpha", &"a".repeat(200)),
+            skill("beta", &"b".repeat(200)),
         ];
-        let text = listing(&skills, &State::default(), 95).unwrap();
+        let text = listing(&skills, &State::default(), 250).unwrap();
         assert!(
-            text.contains(&format!("- alpha: {}…\n", "a".repeat(37))),
+            text.contains(&format!("- alpha: {}…\n", "a".repeat(114))),
             "{text}"
         );
         assert!(
-            text.contains(&format!("- beta: {}…\n", "b".repeat(37))),
+            text.contains(&format!("- beta: {}…\n", "b".repeat(115))),
             "{text}"
         );
 
@@ -552,8 +590,8 @@ mod tests {
     }
 
     #[test]
-    fn budget_is_one_percent_of_the_window() {
-        assert_eq!(DEFAULT_CONTEXT_WINDOW / 100 * CHARS_PER_TOKEN, 8000);
+    fn budget_is_a_fraction_of_the_window() {
+        assert_eq!(DEFAULT_CONTEXT_WINDOW / 250 * CHARS_PER_TOKEN, 3200);
     }
 
     #[test]
