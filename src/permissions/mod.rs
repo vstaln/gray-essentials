@@ -20,6 +20,8 @@ pub const COMMANDS: &[&str] = &["/permissions", "/perms", "/access", "/confirm",
 
 const DANGER_QUESTION_ID: &str = "confirm-dangerous";
 
+const DEVICE_WRITE_PATTERN: &str = r">\s*/dev/";
+
 const RISKY_SHELL_PATTERNS: &[&str] = &[
     r"\brm\s+(-[a-zA-Z]*r|--recursive)",
     r"\bsudo\b",
@@ -27,7 +29,7 @@ const RISKY_SHELL_PATTERNS: &[&str] = &[
     r"\bdd\b\s",
     r"\bmkfs[.\w-]*\b",
     r"\bshred\b",
-    r">\s*/dev/",
+    DEVICE_WRITE_PATTERN,
     r"\bkill\s+-9\s+1\b",
     r"\bgit\s+push\b[^|&;]*(--force\b|-f\b)",
     r"\bgit\s+reset\b[^|&;]*--hard\b",

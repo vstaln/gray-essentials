@@ -80,9 +80,20 @@ pub(super) fn risky(command: &str) -> Option<String> {
     }
     COMPILED
         .iter()
-        .find(|p| p.is_match(command))
+        .find(|p| {
+            if p.as_str() == super::DEVICE_WRITE_PATTERN {
+                p.is_match(&HARMLESS_DEVICE_WRITE.replace_all(command, "$1"))
+            } else {
+                p.is_match(command)
+            }
+        })
         .map(|p| p.as_str().to_string())
 }
+
+static HARMLESS_DEVICE_WRITE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r#">+\s*/dev/(?:null|zero|full|tty|stdout|stderr|fd/\d+)([\s;|&<>()"'`]|$)"#)
+        .expect("harmless device pattern")
+});
 
 static COMPILED: std::sync::LazyLock<Vec<regex::Regex>> = std::sync::LazyLock::new(|| patterns().0);
 
