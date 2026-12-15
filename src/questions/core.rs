@@ -144,7 +144,7 @@ pub fn tool_definition() -> serde_json::Value {
     serde_json::json!({
         "name": TOOL_NAME,
         "label": TOOL_LABEL,
-        "direct": true,
+        "direct_tool": true,
         "description": "Ask the user one or more questions, each with any mix of multiple-choice options and free text, and wait for the answers.",
         "parameters": {
             "type": "object",
