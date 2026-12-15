@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- **`request_user_input` declares itself a direct tool.** Versions of Gray after 0.2.51 send it to the model as a JSON tool because the plugin asks for it, not because Gray knows its name. Gray 0.2.51 ignores the field and keeps sending the tool by name.
+
 ## [0.6.2] - 2026-11-29
 
 ### Fixed
