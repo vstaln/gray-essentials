@@ -36,6 +36,12 @@ struct Front {
     description: Option<String>,
     user_only: bool,
     args: Vec<String>,
+    cowork_only: bool,
+}
+
+fn cowork_only(compatibility: &str) -> bool {
+    let text = compatibility.to_lowercase();
+    text.contains("cowork") && !text.contains("claude code") && !text.contains("gray")
 }
 
 /// Splits frontmatter from the body. `None` means it was never closed.
@@ -99,6 +105,7 @@ fn parse_front(block: &str) -> Front {
             "disable-model-invocation" | "disable_model_invocation" => {
                 fm.user_only = val.eq_ignore_ascii_case("true")
             }
+            "compatibility" => fm.cowork_only = cowork_only(&val),
             "args" | "arguments" => {
                 fm.args = val
                     .trim_matches(['[', ']'])
@@ -122,6 +129,9 @@ pub fn body(content: &str) -> &str {
 fn load_skill(path: &Path) -> Option<Skill> {
     let raw = fs::read_to_string(path).ok()?;
     let (fm, _) = split_front(&raw)?;
+    if fm.cowork_only {
+        return None;
+    }
     let description = fm.description.filter(|d| !d.trim().is_empty())?;
     let dir_name = path
         .parent()?
