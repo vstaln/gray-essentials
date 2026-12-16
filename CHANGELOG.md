@@ -5,6 +5,7 @@
 ## [0.6.4] - 2026-12-17
 
 ### Fixed
+- **Models know secrets exist.** The secrets part adds a short prompt note naming the stored secrets (never their values), the `{{secret:NAME}}` syntax and `secret_request`. Before, a model only saw the tool name in a long list.
 - **The "Earlier turns" command in a `/continue` note works.** It cited the last reply, but `recall` looks turns up by their prompt, so it always answered "no turn".
 
 ### Changed

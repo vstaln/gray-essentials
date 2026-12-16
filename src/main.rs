@@ -445,7 +445,7 @@ fn manifest(parts: &parts::Parts) -> Value {
     if parts.on("secrets") || parts.on("guard") || parts.on("repguard") {
         hooks.push("tool/after");
     }
-    if parts.on("questions") || parts.on("skills") {
+    if parts.on("questions") || parts.on("skills") || parts.on("secrets") {
         hooks.push("prompt/context");
     }
     let mut capabilities: Vec<&str> = Vec::new();
@@ -849,6 +849,12 @@ fn handle(
                 let guidance = questions::prompt_guidance();
                 if !guidance.is_empty() {
                     texts.push(guidance.to_string());
+                }
+            }
+            if enabled.on("secrets") {
+                let guidance = secrets::prompt_context();
+                if !guidance.is_empty() {
+                    texts.push(guidance);
                 }
             }
             if enabled.on("skills")
