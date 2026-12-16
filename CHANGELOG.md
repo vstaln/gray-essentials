@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-17
+
+### Fixed
+- **The "Earlier turns" command in a `/continue` note works.** It cited the last reply, but `recall` looks turns up by their prompt, so it always answered "no turn".
+
 ### Changed
 - **`request_user_input` declares itself a direct tool.** Versions of Gray after 0.2.51 send it to the model as a JSON tool because the plugin asks for it, not because Gray knows its name. The field is `direct_tool`. Gray 0.2.51 ignores it and keeps sending the tool by name, and the older `direct` flags on `skill` and `skills_install` are unchanged for Gray 0.2.50 and earlier.
 
