@@ -102,7 +102,7 @@ fn cleanup() {
     }
 }
 
-fn open(root: &Path, id: &str) -> bool {
+pub(crate) fn open(root: &Path, id: &str) -> bool {
     std::fs::OpenOptions::new()
         .read(true)
         .write(true)

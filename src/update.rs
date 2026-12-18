@@ -529,14 +529,19 @@ fn plugin_check() -> (Vec<String>, Option<String>) {
     (rows, None)
 }
 
-fn running_sessions(host: &Host, session: &str) -> Option<usize> {
-    let r = host.call("host/sessions", json!({}), host::HOST_TTL).ok()?;
+fn running_sessions(session: &str) -> Option<usize> {
+    let root = paths::gray_home().join("sessions");
     Some(
-        r.get("sessions")?
-            .as_array()?
-            .iter()
-            .filter(|s| s.get("running").and_then(Value::as_bool) == Some(true))
-            .filter(|s| session.is_empty() || s.get("id").and_then(Value::as_str) != Some(session))
+        std::fs::read_dir(&root)
+            .ok()?
+            .flatten()
+            .filter_map(|e| {
+                let path = e.path();
+                (path.extension()? == "open").then_some(())?;
+                path.file_stem()?.to_str().map(str::to_string)
+            })
+            .filter(|id| session.is_empty() || id != session)
+            .filter(|id| crate::sessions::open(&root, id))
             .count(),
     )
 }
@@ -583,7 +588,7 @@ struct Sidecar<'a> {
 
 impl Up for Sidecar<'_> {
     fn sessions(&self) -> Option<usize> {
-        running_sessions(self.host, self.session)
+        running_sessions(self.session)
     }
     fn ask(&self, questions: &[Value], _plan: &[String]) -> Result<Value, String> {
         self.host.ask(Value::Array(questions.to_vec()))
