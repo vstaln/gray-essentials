@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Removed
+- **The `request_user_input` tool and the questions part are gone.** Models no longer get a tool for asking you questions or a prompt nudge to use one. Approval prompts, `/cd`, updates, export and secret requests still ask you directly.
+
+## [0.6.4] - 2026-12-17
+
+### Fixed
+- **Models know secrets exist.** The secrets part adds a short prompt note naming the stored secrets (never their values), the `{{secret:NAME}}` syntax and `secret_request`. Before, a model only saw the tool name in a long list.
+- **The "Earlier turns" command in a `/continue` note works.** It cited the last reply, but `recall` looks turns up by their prompt, so it always answered "no turn".
+
 ### Changed
 - **`request_user_input` declares itself a direct tool.** Versions of Gray after 0.2.51 send it to the model as a JSON tool because the plugin asks for it, not because Gray knows its name. The field is `direct_tool`. Gray 0.2.51 ignores it and keeps sending the tool by name, and the older `direct` flags on `skill` and `skills_install` are unchanged for Gray 0.2.50 and earlier.
 

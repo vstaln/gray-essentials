@@ -262,14 +262,16 @@ fn build(root: &Path, id: &str) -> Option<String> {
     };
     let active = &entries[start..];
     let first_user = active.iter().find_map(real_user_text);
-    let last_user = active.iter().rev().find_map(real_user_text);
+    let last_user = active
+        .iter()
+        .rev()
+        .find_map(|e| Some((e["entry_id"].as_u64(), real_user_text(e)?)));
     let last_reply = active.iter().rev().find_map(|e| {
         if e["message"]["role"] != "assistant" {
             return None;
         }
         let text = text_content(&e["message"]).trim().to_string();
-        let entry_id = e["entry_id"].as_u64()?;
-        (!text.is_empty()).then_some((entry_id, text))
+        (!text.is_empty()).then_some(text)
     });
 
     let title = read_title(root, id).or_else(|| first_user.as_deref().map(short_title));
@@ -278,19 +280,21 @@ fn build(root: &Path, id: &str) -> Option<String> {
         None => format!("Continue from chat {id}."),
     };
     let mut quoted_something = false;
-    if let Some(text) = last_user {
-        let (head, cut) = head_slice(&text, REQUEST_CHARS);
+    if let Some((_, text)) = &last_user {
+        let (head, cut) = head_slice(text, REQUEST_CHARS);
         out.push_str("\n\nLast request:\n");
         out.push_str(&quoted(&head, false, cut));
         quoted_something = true;
     }
-    if let Some((entry_id, text)) = last_reply {
+    if let Some(text) = last_reply {
         let (tail, cut) = tail_slice(&text, REPLY_CHARS);
         out.push_str("\n\nWhere it left off (end of the last reply):\n");
         out.push_str(&quoted(&tail, cut, false));
-        out.push_str(&format!(
-            "\n\nEarlier turns: `kit recall --id {id}:{entry_id} --around 5` (raise --around for more)."
-        ));
+        if let Some((Some(entry_id), _)) = last_user {
+            out.push_str(&format!(
+                "\n\nEarlier turns: `kit recall --id {id}:{entry_id} --around 5` (raise --around for more)."
+            ));
+        }
         quoted_something = true;
     }
     quoted_something.then_some(out)

@@ -397,7 +397,7 @@ pub fn listing(skills: &[Skill], state: &State, budget: usize) -> Option<String>
     }
 
     let mut out = String::from(
-        "Skills: when a task matches one, call the `skill` tool with its name before acting. Skills listed without a description are just as available; call `skill` with a keyword instead of a name to see matching descriptions.\n<available_skills>\n",
+        "Skills: when a task matches one, run `kit skill --name <name>` before acting. Skills listed without a description are just as available; pass a keyword as the name to see matching descriptions.\n<available_skills>\n",
     );
     for skill in offered {
         out.push_str("- ");

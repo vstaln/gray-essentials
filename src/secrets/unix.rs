@@ -186,6 +186,18 @@ impl State {
 
 pub const TOOL_NAME: &str = "secret_request";
 
+pub fn prompt_context() -> String {
+    let names: Vec<String> = store::index().keys().cloned().collect();
+    let stored = if names.is_empty() {
+        "No secrets are stored yet.".to_string()
+    } else {
+        format!("Stored secrets: {}.", names.join(", "))
+    };
+    format!(
+        "Secrets: {stored} Use one in a bash command as {{{{secret:NAME}}}}; Gray injects the value at run time and masks it in output, so you never see it. When a needed secret is missing, run `kit secret_request --name NAME --purpose <why>` and the user types it into a masked prompt. Never ask for a secret in chat."
+    )
+}
+
 pub fn tool_def() -> Value {
     let m = raw_manifest();
     m["tools"][0].clone()

@@ -22,6 +22,10 @@ mod fallback {
 
     pub const TOOL_NAME: &str = "secret_request";
 
+    pub fn prompt_context() -> String {
+        String::new()
+    }
+
     pub fn tool_def() -> Value {
         json!({
             "name": TOOL_NAME,
