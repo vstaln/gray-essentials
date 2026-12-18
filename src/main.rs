@@ -16,7 +16,6 @@ mod permissions;
 mod prompt;
 mod questions;
 mod recap;
-mod repguard;
 mod secrets;
 mod sessions;
 mod settings;
@@ -90,11 +89,6 @@ const PARTS: &[parts::Part] = &[
         name: "guard",
         default: true,
         description: "warn about dangerous code patterns in files being written",
-    },
-    parts::Part {
-        name: "repguard",
-        default: true,
-        description: "nudge the agent out of identical repeated tool calls",
     },
     parts::Part {
         name: "questions",
@@ -260,11 +254,6 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "list or toggle dangerous-command prompts",
     ),
     ("permissions", "/gate", "deny tools by name, permanently"),
-    (
-        "repguard",
-        "/repguard",
-        "show the repeated-call guard status",
-    ),
     (
         "secrets",
         "/secrets",
@@ -439,10 +428,10 @@ fn manifest(parts: &parts::Parts) -> Value {
     if parts.on("vim") {
         hooks.push("input/key");
     }
-    if parts.on("secrets") || parts.on("permissions") || parts.on("guard") || parts.on("repguard") {
+    if parts.on("secrets") || parts.on("permissions") || parts.on("guard") {
         hooks.push("tool/before");
     }
-    if parts.on("secrets") || parts.on("guard") || parts.on("repguard") {
+    if parts.on("secrets") || parts.on("guard") {
         hooks.push("tool/after");
     }
     if parts.on("questions") || parts.on("skills") || parts.on("secrets") {
@@ -497,12 +486,11 @@ fn manifest(parts: &parts::Parts) -> Value {
     if parts.on("cd") || parts.on("update") || parts.on("themes") {
         capabilities.push("host.restart");
     }
-    let required_hooks: Vec<&str> =
-        if parts.on("secrets") || parts.on("guard") || parts.on("repguard") {
-            vec!["tool/after"]
-        } else {
-            Vec::new()
-        };
+    let required_hooks: Vec<&str> = if parts.on("secrets") || parts.on("guard") {
+        vec!["tool/after"]
+    } else {
+        Vec::new()
+    };
     json!({
         "name": PLUGIN_NAME,
         "version": env!("CARGO_PKG_VERSION"),
@@ -589,9 +577,6 @@ fn command_run(
         && !parts.on(owner)
     {
         return json!({"text": format!("unknown command {name}")});
-    }
-    if name == "/repguard" && parts.on("repguard") {
-        return json!({"text": repguard::command(&argv, params)});
     }
     if (name == "/theme" || name == "/palettes") && parts.on("themes") {
         return themes::command(host, name, &argv);
@@ -758,9 +743,6 @@ fn tool_before(
             return verdict;
         }
     }
-    if parts.on("repguard") {
-        repguard::tool_before(params);
-    }
     if parts.on("secrets")
         && let Some(denied) = secrets::precheck(params)
     {
@@ -832,9 +814,6 @@ fn handle(
         "tool/before" => json!({"id": id, "result": tool_before(host, gate, params, enabled)}),
         "tool/after" => {
             let mut result = json!({});
-            if enabled.on("repguard") {
-                result = merge_after(result, repguard::tool_after(params));
-            }
             if enabled.on("guard") {
                 result = merge_after(result, guard::tool_after(params));
             }
