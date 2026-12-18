@@ -13,7 +13,7 @@ use crate::state::State;
 static APPLIED: AtomicU8 = AtomicU8::new(0);
 
 const PRUNE_STAMP: &str = ".last-prune";
-const SIDECARS: [&str; 4] = ["dismissed", "title", "autotitle", "prefix"];
+const SIDECARS: [&str; 6] = ["dismissed", "title", "autotitle", "prefix", "lock", "open"];
 
 fn root() -> PathBuf {
     paths::gray_home().join("sessions")
@@ -35,7 +35,7 @@ pub fn session_start(host: &Host, params: &Value) {
     if !prompt::interactive(params) {
         return;
     }
-    cleanup(host);
+    cleanup();
     refresh(host, params);
 }
 
@@ -66,7 +66,7 @@ pub fn toggle(host: &Host, params: &Value) {
     refresh(host, params);
 }
 
-fn cleanup(host: &Host) {
+fn cleanup() {
     let Some(days) = settings::cleanup_days() else {
         return;
     };
@@ -81,26 +81,33 @@ fn cleanup(host: &Host) {
         return;
     }
     let _ = std::fs::write(&stamp, b"");
-    let cutoff = paths::now().saturating_sub(u64::from(days) * 86_400);
-    for session in host.sessions(json!({"limit": 1000})) {
-        if session.get("running").and_then(Value::as_bool) == Some(true) {
+    let max_idle = Duration::from_secs(u64::from(days) * 86_400);
+    for entry in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
             continue;
         }
-        let Some(id) = session.get("id").and_then(Value::as_str) else {
+        let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
-        if !valid_id(id) {
-            continue;
-        }
-        let last = session
-            .get("last_active")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        if last == 0 || last >= cutoff {
+        let idle = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok());
+        if !valid_id(id) || idle.is_none_or(|i| i < max_idle) || open(&root, id) {
             continue;
         }
         remove(&root, id);
     }
+}
+
+fn open(root: &Path, id: &str) -> bool {
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(root.join(format!("{id}.open")))
+        .is_ok_and(|f| matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock)))
 }
 
 fn remove(root: &Path, id: &str) {
