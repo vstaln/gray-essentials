@@ -144,7 +144,6 @@ pub fn tool_definition() -> serde_json::Value {
     serde_json::json!({
         "name": TOOL_NAME,
         "label": TOOL_LABEL,
-        "direct_tool": true,
         "description": "Ask the user one or more questions, each with any mix of multiple-choice options and free text, and wait for the answers.",
         "parameters": {
             "type": "object",
@@ -201,7 +200,7 @@ pub fn manifest() -> serde_json::Value {
 
 /// The `prompt/context` guidance text (usage guidelines for the model).
 pub fn prompt_guidance() -> &'static str {
-    "request_user_input — ask the user when a decision blocks progress and only they can make it. \
+    "`kit request_user_input` — ask the user when a decision blocks progress and only they can make it. \
      Prefer acting on a sensible default; ask when being wrong is expensive or the choice is genuinely theirs. \
      Ask one question when one is enough; batch several only when they belong together. \
      Offer a few mutually exclusive options, recommended first with a \"(Recommended)\" suffix, and set \"multi\": true when several can apply. \
