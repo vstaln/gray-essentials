@@ -112,7 +112,7 @@ fn remove(root: &Path, id: &str) {
 
 fn interrupted_here(host: &Host, cwd: &Path) -> Vec<String> {
     let here = canonical(cwd);
-    host.sessions(json!({}))
+    host.sessions(json!({"cwd": here.display().to_string()}))
         .into_iter()
         .filter(|s| {
             s.get("running").and_then(Value::as_bool) != Some(true)
