@@ -2,7 +2,7 @@
   <img src="assets/gray-logo.svg" alt="gray" width="96">
 </p>
 <h1 align="center">gray-essentials</h1>
-<p align="center">Gray UX bundle: setup/migration, vim mode, themes, permissions, questions, secrets, skills, and updates.</p>
+<p align="center">Gray UX bundle: setup/migration, vim mode, themes, permissions, secrets, skills, and updates.</p>
 <p align="center">
   <a href="https://github.com/vstaln/gray-qol/blob/main/LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
   <img alt="gray plugin" src="https://img.shields.io/badge/gray-plugin-7aa2f7.svg">

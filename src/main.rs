@@ -14,7 +14,6 @@ mod panel;
 mod paths;
 mod permissions;
 mod prompt;
-mod questions;
 mod recap;
 mod secrets;
 mod sessions;
@@ -89,11 +88,6 @@ const PARTS: &[parts::Part] = &[
         name: "guard",
         default: true,
         description: "warn about dangerous code patterns in files being written",
-    },
-    parts::Part {
-        name: "questions",
-        default: true,
-        description: "the request_user_input tool",
     },
     parts::Part {
         name: "secrets",
@@ -392,9 +386,6 @@ fn manifest(parts: &parts::Parts) -> Value {
         completion.push(template.name.clone());
     }
     let mut tools: Vec<Value> = Vec::new();
-    if parts.on("questions") {
-        tools.push(questions::tool_def());
-    }
     if parts.on("secrets") {
         tools.push(secrets::tool_def());
     }
@@ -434,7 +425,7 @@ fn manifest(parts: &parts::Parts) -> Value {
     if parts.on("secrets") || parts.on("guard") {
         hooks.push("tool/after");
     }
-    if parts.on("questions") || parts.on("skills") || parts.on("secrets") {
+    if parts.on("skills") || parts.on("secrets") {
         hooks.push("prompt/context");
     }
     let mut capabilities: Vec<&str> = Vec::new();
@@ -473,7 +464,6 @@ fn manifest(parts: &parts::Parts) -> Value {
         capabilities.push("plugins.manage");
     }
     if parts.on("permissions")
-        || parts.on("questions")
         || parts.on("secrets")
         || parts.on("cd")
         || parts.on("export")
@@ -495,7 +485,7 @@ fn manifest(parts: &parts::Parts) -> Value {
         "name": PLUGIN_NAME,
         "version": env!("CARGO_PKG_VERSION"),
         "protocol": PROTOCOL,
-        "description": "Gray essentials: UX bundle, vim mode, themes, permissions, questions, secrets, skills, setup, and updates",
+        "description": "Gray essentials: UX bundle, vim mode, themes, permissions, secrets, skills, setup, and updates",
         "tools": tools,
         "commands": commands,
         "command_descriptions": descriptions,
@@ -824,12 +814,6 @@ fn handle(
         }
         "prompt/context" => {
             let mut texts = Vec::new();
-            if enabled.on("questions") {
-                let guidance = questions::prompt_guidance();
-                if !guidance.is_empty() {
-                    texts.push(guidance.to_string());
-                }
-            }
             if enabled.on("secrets") {
                 let guidance = secrets::prompt_context();
                 if !guidance.is_empty() {
@@ -848,16 +832,13 @@ fn handle(
         }
         "tool/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-            let result =
-                if (name == questions::TOOL_NAME || name.is_empty()) && enabled.on("questions") {
-                    questions::tool_call(host, params)
-                } else if name == secrets::TOOL_NAME && enabled.on("secrets") {
-                    secrets::tool_call(host, params)
-                } else if skills::TOOLS.contains(&name) && enabled.on("skills") {
-                    skills::tool_call(name, params)
-                } else {
-                    json!({"content": format!("unknown tool: {name}"), "is_error": true})
-                };
+            let result = if name == secrets::TOOL_NAME && enabled.on("secrets") {
+                secrets::tool_call(host, params)
+            } else if skills::TOOLS.contains(&name) && enabled.on("skills") {
+                skills::tool_call(name, params)
+            } else {
+                json!({"content": format!("unknown tool: {name}"), "is_error": true})
+            };
             json!({"id": id, "result": result})
         }
         other => json!({"id": id, "error": {
@@ -1001,7 +982,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn manifest_includes_skills_secrets_and_questions() {
+    fn manifest_includes_skills_and_secrets() {
         let m = manifest(&parts::Parts::load("essentials", PARTS));
         assert_eq!(m["name"], "essentials");
         let commands: Vec<&str> = m["commands"]
@@ -1021,13 +1002,7 @@ mod tests {
             .collect();
         assert_eq!(
             tools,
-            [
-                "request_user_input",
-                "secret_request",
-                "skill",
-                "skills_search",
-                "skills_install",
-            ]
+            ["secret_request", "skill", "skills_search", "skills_install",]
         );
         assert!(m["command_completions"]["/skills"].is_array());
     }
