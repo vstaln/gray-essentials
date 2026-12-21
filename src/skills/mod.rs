@@ -37,11 +37,11 @@ pub fn tool_defs() -> Vec<Value> {
             "body": false,
             "label": "Skill",
             "preview": "name",
-            "description": "Load a skill from the <available_skills> list and follow its instructions.",
+            "description": "Load a skill the user asked for and follow its instructions.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "name": { "type": "string", "description": "Skill name, exactly as listed." },
+                    "name": { "type": "string", "description": "Skill name, or a keyword to list the closest matches." },
                     "args": { "type": "string", "description": "Optional arguments for the skill." }
                 },
                 "required": ["name"]
@@ -137,7 +137,7 @@ pub fn publish_completion_for_params(params: &Value) {
 pub fn prompt_context(params: &Value) -> Option<String> {
     let skills = catalog::discover(&request_cwd(params));
     publish_completion(&skills);
-    catalog::listing(&skills, &catalog::State::load(), catalog::char_budget())
+    catalog::prompt_note(&skills, &catalog::State::load())
 }
 
 pub fn command(params: &Value) -> Value {
@@ -895,7 +895,6 @@ fn tool_skill(args: &Value, cwd: &Path) -> Result<String, String> {
     };
     let text = std::fs::read_to_string(&skill.path)
         .map_err(|e| format!("failed to read {}: {e}", skill.path.display()))?;
-    catalog::State::record_use(name);
     let arg_text = args.get("args").and_then(Value::as_str).unwrap_or("");
     let mut out = format!(
         "Base directory for this skill: {}\n\n{}",
@@ -1081,7 +1080,6 @@ fn run_skill(skills: &[catalog::Skill], name: &str, args: &str) -> Value {
             return json!({ "text": format!("failed to read {}: {e}", skill.path.display()) });
         }
     };
-    catalog::State::record_use(name);
     let mut prompt = format!(
         "The user explicitly invoked the \"{name}\" skill. Its instructions are binding for the current task: follow them now, starting from the first step, even if you were mid-task — abandon any plan that conflicts with them.\n\nBase directory for this skill: {}\n\n{}",
         skill.dir().display(),

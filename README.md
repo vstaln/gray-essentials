@@ -127,7 +127,7 @@ gray secrets elevate-setup                                print the lines that e
 
 ## Skills
 
-Discovers agent skills across `~/.gray/skills`, `~/.claude/skills`, `~/.config/opencode`, `~/.agents/skills`, and project skill directories, injects a context-budgeted `<available_skills>` listing into the prompt, and exposes:
+Discovers agent skills across `~/.gray/skills`, `~/.claude/skills`, `~/.config/opencode`, `~/.agents/skills`, and project skill directories, adds one prompt line telling the model to load a skill only when you ask for it, and exposes:
 
 - **`/skills [name|verb]`**: list installed skills, run a skill directly (`/skills <name> [args]`), toggle (`on`/`off`/`enable`/`disable`), `search`, `install`, or `remove`. Publishes dynamic per-command completions to `~/.gray/plugins/essentials-completion.json`.
 - **`skill` tool**: lets the model load a skill's instructions on demand (expanding `${SKILL_DIR}` and `$ARGUMENTS`).

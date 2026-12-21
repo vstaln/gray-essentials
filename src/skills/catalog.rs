@@ -3,16 +3,11 @@
 //! descriptions instead of dropping them. The `skill` tool loads a
 //! body by name, so the listing carries no paths.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-
-const MAX_DESCRIPTION_CHARS: usize = 1536;
-const MIN_DESCRIPTION_CHARS: usize = 60;
-const DEFAULT_CONTEXT_WINDOW: usize = 200_000;
-const CHARS_PER_TOKEN: usize = 4;
 
 #[derive(Debug, Clone)]
 pub struct Skill {
@@ -287,7 +282,6 @@ fn read_json(path: &Path) -> Value {
 pub struct State {
     pub off: bool,
     pub disabled: HashSet<String>,
-    pub uses: HashMap<String, u64>,
 }
 
 fn state_path() -> PathBuf {
@@ -308,23 +302,17 @@ impl State {
                 .flatten()
                 .filter_map(|v| v.as_str().map(str::to_string))
                 .collect(),
-            uses: json["uses"]
-                .as_object()
-                .into_iter()
-                .flatten()
-                .filter_map(|(k, v)| Some((k.clone(), v.as_u64()?)))
-                .collect(),
         }
     }
 
-    // ponytail: last writer wins across concurrent gray processes; a lost use
-    // count only nudges description order. Lock it if the toggles ever race.
+    // ponytail: last writer wins across concurrent gray processes. Lock it if
+    // the toggles ever race.
     pub fn save(&self) -> Result<(), String> {
         let path = state_path();
         let tmp = path.with_extension(format!("json.{}", std::process::id()));
         let mut disabled: Vec<&String> = self.disabled.iter().collect();
         disabled.sort();
-        let body = json!({ "off": self.off, "disabled": disabled, "uses": self.uses });
+        let body = json!({ "off": self.off, "disabled": disabled });
         fs::create_dir_all(crate::paths::gray_home())
             .and_then(|()| fs::write(&tmp, body.to_string()))
             .and_then(|()| fs::rename(&tmp, &path))
@@ -335,81 +323,12 @@ impl State {
     pub fn offered(&self, skill: &Skill) -> bool {
         !self.off && !skill.user_only && !self.disabled.contains(&skill.name)
     }
-
-    pub fn record_use(name: &str) {
-        let mut state = Self::load();
-        *state.uses.entry(name.to_string()).or_default() += 1;
-        let _ = state.save();
-    }
 }
 
-pub fn char_budget() -> usize {
-    if let Some(n) = env_usize("GRAY_SKILL_CHAR_BUDGET") {
-        return n;
-    }
-    let window = env_usize("GRAY_CONTEXT_WINDOW")
-        .or_else(|| {
-            read_json(&crate::paths::gray_home().join("config.json"))["context_window"]
-                .as_u64()
-                .map(|n| n as usize)
-        })
-        .unwrap_or(DEFAULT_CONTEXT_WINDOW);
-    window / 250 * CHARS_PER_TOKEN
-}
-
-fn env_usize(key: &str) -> Option<usize> {
-    std::env::var(key).ok()?.trim().parse().ok()
-}
-
-/// The block injected into the prompt; `None` when nothing is on offer.
-pub fn listing(skills: &[Skill], state: &State, budget: usize) -> Option<String> {
-    let offered: Vec<&Skill> = skills.iter().filter(|s| state.offered(s)).collect();
-    if offered.is_empty() {
-        return None;
-    }
-    let uses = |s: &Skill| state.uses.get(&s.name).copied().unwrap_or(0);
-    let mut by_use = offered.clone();
-    // Shortest first among equals: what a short description leaves of its
-    // share passes on to the longer ones.
-    by_use.sort_by_key(|s| (std::cmp::Reverse(uses(s)), s.description.len()));
-
-    let names: usize = offered.iter().map(|s| s.name.chars().count() + 3).sum();
-    let mut left = budget.saturating_sub(names);
-    let mut described = HashMap::new();
-    let count = by_use.len();
-    let all_fit = left / count >= MIN_DESCRIPTION_CHARS + 2;
-    for (i, skill) in by_use.into_iter().enumerate() {
-        if !all_fit {
-            break;
-        }
-        let share = (left / (count - i)).saturating_sub(2);
-        if share < MIN_DESCRIPTION_CHARS {
-            continue;
-        }
-        // clip() adds an ellipsis past its limit, so ask for one char less:
-        // text + ": " then stays inside this skill's even share of `left`.
-        let text = super::clip(
-            &skill.description,
-            share.saturating_sub(1).min(MAX_DESCRIPTION_CHARS),
-        );
-        left = left.saturating_sub(text.chars().count() + 2);
-        described.insert(skill.name.as_str(), text);
-    }
-
-    let mut out = String::from(
-        "Skills: when a task matches one, run `kit skill --name <name>` before acting. Skills listed without a description are just as available; pass a keyword as the name to see matching descriptions.\n<available_skills>\n",
-    );
-    for skill in offered {
-        out.push_str("- ");
-        out.push_str(&skill.name);
-        if let Some(text) = described.get(skill.name.as_str()) {
-            out.push_str(": ");
-            out.push_str(text);
-        }
-        out.push('\n');
-    }
-    out.push_str("</available_skills>");
-    Some(out)
+pub fn prompt_note(skills: &[Skill], state: &State) -> Option<String> {
+    skills.iter().any(|s| state.offered(s)).then(|| {
+        "Skills: load one only when the user asks for it, with `kit skill --name <name>`. A keyword as the name lists the closest matches.".to_string()
+    })
 }
 
 pub fn matches(skills: &[Skill], state: &State, query: &str, limit: usize) -> Vec<String> {
@@ -546,52 +465,6 @@ mod tests {
         let found = discover_in(&proj, &gray, None);
         assert_eq!(found[2].description, "from user");
         assert_eq!(names(found), ["commit", "deep", "dup"]);
-    }
-
-    #[test]
-    fn every_name_survives_and_descriptions_share_the_budget() {
-        let skills = [
-            skill("alpha", &"a".repeat(200)),
-            skill("beta", &"b".repeat(200)),
-        ];
-        let text = listing(&skills, &State::default(), 250).unwrap();
-        assert!(
-            text.contains(&format!("- alpha: {}…\n", "a".repeat(114))),
-            "{text}"
-        );
-        assert!(
-            text.contains(&format!("- beta: {}…\n", "b".repeat(115))),
-            "{text}"
-        );
-
-        let none = listing(&skills, &State::default(), 0).unwrap();
-        assert!(none.contains("- alpha\n") && none.contains("- beta\n"));
-    }
-
-    #[test]
-    fn descriptions_cap_per_skill() {
-        let long = "x".repeat(MAX_DESCRIPTION_CHARS + 50);
-        let text = listing(&[skill("a", &long)], &State::default(), 10_000).unwrap();
-        assert!(text.contains(&format!("{}…", "x".repeat(MAX_DESCRIPTION_CHARS))));
-        assert!(!text.contains(&"x".repeat(MAX_DESCRIPTION_CHARS + 1)));
-    }
-
-    #[test]
-    fn hidden_skills_stay_out_of_the_listing() {
-        let mut user_only = skill("mine", "d");
-        user_only.user_only = true;
-        let skills = [user_only, skill("off", "d"), skill("on", "d")];
-        let mut state = State::default();
-        state.disabled.insert("off".into());
-        let text = listing(&skills, &state, 1000).unwrap();
-        assert!(text.contains("- on: d") && !text.contains("mine") && !text.contains("- off"));
-        state.off = true;
-        assert!(listing(&skills, &state, 1000).is_none());
-    }
-
-    #[test]
-    fn budget_is_a_fraction_of_the_window() {
-        assert_eq!(DEFAULT_CONTEXT_WINDOW / 250 * CHARS_PER_TOKEN, 3200);
     }
 
     #[test]
