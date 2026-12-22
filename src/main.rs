@@ -27,6 +27,7 @@ mod status_command;
 mod suggest;
 mod templates;
 mod themes;
+mod thinking;
 mod title;
 mod update;
 mod usage;
@@ -151,6 +152,11 @@ const PARTS: &[parts::Part] = &[
         description: "toggle the logo intro",
     },
     parts::Part {
+        name: "thinking",
+        default: true,
+        description: "hide or show reasoning text in the transcript",
+    },
+    parts::Part {
         name: "links",
         default: true,
         description: "link #123 in replies to the repo's issues",
@@ -243,6 +249,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("hotkeys", "/hotkeys", "show keybindings and your overrides"),
     ("intro", "/intro", "toggle the logo intro"),
+    (
+        "thinking",
+        "/thinking",
+        "hide or show reasoning text in the transcript",
+    ),
     ("cd", "/cd", "change the working directory and resume here"),
     (
         "cd",
@@ -297,6 +308,7 @@ const TURN_LOCAL: &[(&str, &str, &[&str])] = &[
     ("export", "/export", &["*"]),
     ("hotkeys", "/hotkeys", &["*"]),
     ("intro", "/intro", &["*"]),
+    ("thinking", "/thinking", &["*"]),
     ("quality-of-life", "/essentials", &["scanned"]),
     ("quality-of-life", "/qol", &["scanned"]),
     ("permissions", "/permissions", &["*"]),
@@ -650,6 +662,7 @@ fn command_run(
         }
         "/hotkeys" if parts.on("hotkeys") => return hotkeys::hotkeys_command(&argv),
         "/intro" if parts.on("intro") => return intro::intro_command(&argv),
+        "/thinking" if parts.on("thinking") => return thinking::thinking_command(&argv),
         _ => {}
     }
     let rest = params.get("raw").and_then(Value::as_str).unwrap_or("");
@@ -991,6 +1004,13 @@ fn main() {
         Some("intro") => println!(
             "{}",
             intro::intro_command(&args[1..])["text"]
+                .as_str()
+                .unwrap_or("")
+        ),
+        Some("thinking") if disabled("thinking") => println!("thinking is off in this install"),
+        Some("thinking") => println!(
+            "{}",
+            thinking::thinking_command(&args[1..])["text"]
                 .as_str()
                 .unwrap_or("")
         ),
