@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+- **Shell commands get a readable title.** `cat shot.png` shows as `Viewed shot.png`, `ls src` as `Listed src`, `rg foo` as `Searched foo`. Anything with several steps still says `Ran`. Turn it off with the `command-titles` part. Needs the gray release after 0.2.63.
+
+### Changed
+- **Skills load only when you ask.** The prompt no longer lists every installed skill or tells the model to load one whenever a task looks similar. One line says how to load a skill by name and how to search by keyword.
+
 ### Removed
 - **The `request_user_input` tool and the questions part are gone.** Models no longer get a tool for asking you questions or a prompt nudge to use one. Approval prompts, `/cd`, updates, export and secret requests still ask you directly.
 
