@@ -110,6 +110,11 @@ const PARTS: &[parts::Part] = &[
         description: "change the working directory and resume here",
     },
     parts::Part {
+        name: "command-titles",
+        default: true,
+        description: "title simple shell commands Viewed, Read, Listed or Searched",
+    },
+    parts::Part {
         name: "continue",
         default: true,
         description: "hand a chat off to a fresh session with /continue",
@@ -498,7 +503,21 @@ fn manifest(parts: &parts::Parts) -> Value {
         "completion": completion,
         "command_completions": command_completions,
         "parts": parts.manifest(PARTS),
+        "command_labels": if parts.on("command-titles") { command_labels() } else { json!([]) },
     })
+}
+
+fn command_labels() -> Value {
+    let media = [
+        "png", "jpg", "jpeg", "gif", "webp", "bmp", "pdf", "mp4", "mov", "webm", "mp3", "wav",
+    ]
+    .map(|ext| format!("cat *.{ext}"));
+    json!([
+        {"label": "Viewed", "commands": media},
+        {"label": "Read", "commands": ["cat *", "bat *", "head -n *", "head *", "tail -n *", "tail *", "sed -n *"]},
+        {"label": "Listed", "commands": ["ls *", "tree *", "eza *"]},
+        {"label": "Searched", "commands": ["rg *", "grep *", "ag *"]},
+    ])
 }
 
 fn argv_of(params: &Value) -> Vec<String> {
