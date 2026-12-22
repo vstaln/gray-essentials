@@ -485,7 +485,7 @@ fn run_setup(host: &Host, tools: Vec<&'static ToolDef>, intro: Option<&str>) -> 
         question.push_str("\n\n");
     }
     question.push_str(&format!(
-        "Found {}. Import into gray? Nothing is written outside {}.",
+        "Found {}. Import into Gray? Nothing is written outside {}.",
         names.join(", "),
         paths::tilde(&paths::gray_home())
     ));

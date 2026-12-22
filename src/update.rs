@@ -675,12 +675,12 @@ fn run_inner(up: &dyn Up) -> Value {
     let mut lines = Vec::new();
     let mut current = Vec::new();
     if gray.available {
-        lines.push(format!("• gray: {}", gray.line));
+        lines.push(format!("• Gray: {}", gray.line));
     } else if gray.ok {
-        current.push("gray".to_string());
+        current.push("Gray".to_string());
     } else {
         lines.push(format!(
-            "• gray: version check failed ({}), skipped",
+            "• Gray: version check failed ({}), skipped",
             if gray.line.is_empty() {
                 "no output"
             } else {
@@ -835,12 +835,12 @@ fn run_inner(up: &dyn Up) -> Value {
         if out.ok {
             let _ = std::fs::remove_file(check_path());
             results.push(match version_token(&gray.line) {
-                Some(v) => format!("✓ gray: updated to {v}"),
-                None => "✓ gray: updated".to_string(),
+                Some(v) => format!("✓ Gray: updated to {v}"),
+                None => "✓ Gray: updated".to_string(),
             });
         } else {
             gray_failed = true;
-            results.push(format!("✗ gray: failed — {}", paths::tilde(&logp)));
+            results.push(format!("✗ Gray: failed — {}", paths::tilde(&logp)));
         }
     }
     let mut text = results.join("\n");
@@ -859,7 +859,7 @@ fn run_inner(up: &dyn Up) -> Value {
         match up.restart(resume) {
             Some(Ok(())) => {}
             Some(Err(e)) => text.push_str(&format!("\n✗ restart: {e} — run /restart")),
-            None => text.push_str("\nrestart gray to run the new build"),
+            None => text.push_str("\nrestart Gray to run the new build"),
         }
     } else if restart {
         text.push_str("\nnot restarting after a failure; see the log, then /restart");

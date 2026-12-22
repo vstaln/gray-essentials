@@ -48,14 +48,14 @@ pub const PLUGIN_NAME: &str = "essentials";
 pub const PROTOCOL: &str = "1.1";
 pub const COMMAND: &str = "/essentials";
 
-pub const WELCOME: &str = "Welcome to gray by alignment\ngray is a minimal agent that runs tools, edits code, and works with any model provider.";
+pub const WELCOME: &str = "Welcome to Gray by alignment\nGray is a minimal agent that runs tools, edits code, and works with any model provider.";
 
 const USAGE: &str = "/essentials               sessions, features, detected tools, updates (alias: /qol)\n\
 /essentials setup [tool]  import rules, skills, MCP servers and a subscription plugin\n\
 /essentials undo [n]      revert the last n imports (default 1)\n\
 /essentials dismiss <t>   never mention a detected tool again\n\
 /essentials scanned       what the detector looked at and found\n\
-/essentials update        update provider CLIs, plugins and gray in one go\n\
+/essentials update        update provider CLIs, plugins and Gray in one go\n\
 /essentials first-run     the first-run welcome\n\
 /essentials sessions dismiss  clear the interrupted-session hint\n\
 \n\
@@ -63,7 +63,7 @@ const USAGE: &str = "/essentials               sessions, features, detected tool
 /permissions [mode]   view or change tool approval mode (aliases: /perms, /access)\n\
 /secrets              list secret names, lifetimes and last use (never values)\n\
 /skills [name|verb]   list, run, search, install and toggle agent skills\n\
-/cd [path]            change gray's working directory and resume here (alias: /chdir)";
+/cd [path]            change Gray's working directory and resume here (alias: /chdir)";
 
 const PARTS: &[parts::Part] = &[
     parts::Part {
@@ -204,7 +204,7 @@ const PARTS: &[parts::Part] = &[
     parts::Part {
         name: "update",
         default: true,
-        description: "update provider CLIs, plugins and gray in one go",
+        description: "update provider CLIs, plugins and Gray in one go",
     },
     parts::Part {
         name: "usage",
@@ -1032,7 +1032,7 @@ fn main() {
         Some(_) => println!("{USAGE}"),
         None if std::io::stdin().is_terminal() => {
             eprintln!(
-                "gray-essentials is a gray plugin sidecar — install with `gray plugin install`"
+                "gray-essentials is a Gray plugin sidecar — install with `gray plugin install`"
             );
         }
         None => sidecar(Arc::new(enabled)),

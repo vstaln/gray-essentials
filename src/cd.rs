@@ -37,7 +37,7 @@ pub fn command(host: &Host, args: &[String]) -> Value {
     ) {
         Ok(_) => json!({
             "text": format!(
-                "changing directory to {} — restarting gray (same conversation)…",
+                "changing directory to {} — restarting Gray (same conversation)…",
                 paths::tilde(&dir)
             )
         }),
@@ -98,7 +98,7 @@ fn confirm(host: &Host, project: &Path, target: &Path) -> Result<bool, String> {
             paths::tilde(project)
         ),
         "options": [
-            {"label": "Change", "description": "restart gray in the new directory"},
+            {"label": "Change", "description": "restart Gray in the new directory"},
             {"label": "Cancel", "description": "stay where you are"}
         ],
         "no_other": true
