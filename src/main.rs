@@ -1,4 +1,5 @@
 mod auto_continue;
+mod btw;
 mod cd;
 mod copy;
 mod detect;
@@ -103,6 +104,11 @@ const PARTS: &[parts::Part] = &[
         name: "auto-continue",
         default: true,
         description: "continue a turn after a usage-limit reset",
+    },
+    parts::Part {
+        name: "btw",
+        default: true,
+        description: "side questions in a non-blocking card above the composer",
     },
     parts::Part {
         name: "cd",
@@ -219,6 +225,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "import rules, skills and MCP servers from other tools",
     ),
     ("usage", "/cost", "show token usage and cost estimates"),
+    (
+        "btw",
+        "/btw",
+        "ask a side question without interrupting the main turn",
+    ),
     ("copy", "/copy", "copy the last reply to the clipboard"),
     (
         "continue",
@@ -281,6 +292,7 @@ const SETTING_PARTS: &[(&str, &str)] = &[
 
 const TURN_LOCAL: &[(&str, &str, &[&str])] = &[
     ("usage", "/cost", &["*"]),
+    ("btw", "/btw", &["*"]),
     ("copy", "/copy", &["*"]),
     ("export", "/export", &["*"]),
     ("hotkeys", "/hotkeys", &["*"]),
@@ -294,6 +306,8 @@ const TURN_LOCAL: &[(&str, &str, &[&str])] = &[
 ];
 
 const COMMAND_COMPLETIONS: &[(&str, &str, &[&str])] = &[
+    ("btw", "/btw", &["clear", "log", "promote"]),
+    ("copy", "/copy", &["btw"]),
     ("export", "/export", &["clip", "md", "txt", "help"]),
     (
         "secrets",
@@ -445,7 +459,12 @@ fn manifest(parts: &parts::Parts) -> Value {
     if parts.on("links") {
         capabilities.push("host.links");
     }
-    if parts.on("setup") || parts.on("update") || parts.on("sessions") || parts.on("skills") {
+    if parts.on("setup")
+        || parts.on("update")
+        || parts.on("sessions")
+        || parts.on("skills")
+        || parts.on("btw")
+    {
         capabilities.push("host.turn");
     }
     if parts.on("sessions") || parts.on("update") {
@@ -569,7 +588,7 @@ fn input_key(vim_state: &Mutex<VimState>, params: &Value, parts: &parts::Parts) 
 }
 
 fn command_run(
-    host: &Host,
+    host: &Arc<Host>,
     gate: &permissions::ApprovalGate,
     params: &Value,
     parts: &parts::Parts,
@@ -620,7 +639,11 @@ fn command_run(
     let words: Vec<&str> = argv.iter().map(String::as_str).collect();
     match name {
         "/cost" if parts.on("usage") => return usage::usage_command(&argv),
-        "/copy" if parts.on("copy") => return copy::copy_command(&session),
+        "/copy" if parts.on("copy") => return copy::copy_command_with(&session, &argv),
+        "/btw" if parts.on("btw") => {
+            let raw = params.get("raw").and_then(Value::as_str).unwrap_or("");
+            return btw::command(host, params, &argv, raw);
+        }
         "/continue" if parts.on("continue") => return handoff::command(params),
         "/export" if parts.on("export") => {
             return export::export_command(Some(host), &session, &argv);
@@ -803,7 +826,7 @@ fn merge_after(mut base: Value, next: Value) -> Value {
 }
 
 fn handle(
-    host: &Host,
+    host: &Arc<Host>,
     vim_state: &Mutex<VimState>,
     gate: &permissions::ApprovalGate,
     id: Value,

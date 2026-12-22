@@ -85,6 +85,20 @@ pub fn copy_to_clipboard(text: &str) -> bool {
 }
 
 /// `command/run` for /copy — `params.session.id` names the live session.
+pub fn copy_command_with(session_id: &str, argv: &[String]) -> Value {
+    if argv.first().map(String::as_str) == Some("btw") {
+        let Some(text) = crate::btw::latest_answer(session_id) else {
+            return json!({"text": "nothing to copy — no /btw answer yet"});
+        };
+        return if copy_to_clipboard(&text) {
+            json!({"text": format!("copied {} chars from /btw to clipboard", text.chars().count())})
+        } else {
+            json!({"text": format!("no clipboard available — /btw answer:\n{text}")})
+        };
+    }
+    copy_command(session_id)
+}
+
 pub fn copy_command(session_id: &str) -> Value {
     let Some(path) = session_path(session_id) else {
         return json!({"text": "nothing to copy — no session file found"});
