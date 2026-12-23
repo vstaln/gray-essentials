@@ -119,7 +119,7 @@ fn add(params: &Value, cwd: &Path, name: Option<&str>) -> Result<String, String>
     Ok(text)
 }
 
-fn quoted(path: &Path) -> String {
+pub fn quoted(path: &Path) -> String {
     let raw = path.to_string_lossy();
     if raw
         .chars()

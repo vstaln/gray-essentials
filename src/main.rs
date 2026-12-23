@@ -70,7 +70,7 @@ const USAGE: &str = "/essentials               sessions, features, detected tool
 /permissions [mode]   view or change tool approval mode\n\
 /secrets              list secret names, lifetimes and last use (never values)\n\
 /skills [name|verb]   list, run, search, install and toggle agent skills\n\
-/cd [path]            change Gray's working directory and resume here";
+/cd [path]            reopen this chat in another folder";
 
 const PARTS: &[parts::Part] = &[
     parts::Part {
@@ -121,7 +121,7 @@ const PARTS: &[parts::Part] = &[
     parts::Part {
         name: "cd",
         default: true,
-        description: "change the working directory and resume here",
+        description: "reopen this chat in another folder",
     },
     parts::Part {
         name: "diff",
@@ -300,7 +300,7 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "/thinking",
         "hide or show reasoning text in the transcript",
     ),
-    ("cd", "/cd", "change the working directory and resume here"),
+    ("cd", "/cd", "reopen this chat in another folder"),
     (
         "diff",
         "/diff",
@@ -561,7 +561,6 @@ fn manifest(parts: &parts::Parts) -> Value {
     }
     if parts.on("permissions")
         || parts.on("secrets")
-        || parts.on("cd")
         || parts.on("export")
         || parts.on("setup")
         || parts.on("update")
@@ -569,7 +568,7 @@ fn manifest(parts: &parts::Parts) -> Value {
     {
         capabilities.push("host.ask");
     }
-    if parts.on("cd") || parts.on("update") || parts.on("themes") {
+    if parts.on("update") || parts.on("themes") {
         capabilities.push("host.restart");
     }
     let required_hooks: Vec<&str> = if parts.on("secrets") || parts.on("guard") {
@@ -723,7 +722,7 @@ fn command_run(
         };
     }
     if name == "/cd" && parts.on("cd") {
-        return cd::command(host, &argv);
+        return cd::command(params, &session_cwd(params), &argv);
     }
     let session = params["session"]["id"].as_str().unwrap_or("").to_string();
     let words: Vec<&str> = argv.iter().map(String::as_str).collect();
@@ -764,7 +763,7 @@ fn command_run(
         ["--pick", .., pick] => panel::pick(host, params, &session, pick),
         ["help"] => json!({"text": USAGE}),
         ["setup", rest @ ..] if parts.on("setup") => setup::command(host, rest.first().copied()),
-        ["cd", ..] if parts.on("cd") => cd::command(host, &argv[1..]),
+        ["cd", ..] if parts.on("cd") => cd::command(params, &session_cwd(params), &argv[1..]),
         ["undo"] if parts.on("setup") => setup::undo(1),
         ["undo", n] if parts.on("setup") => match n.parse::<usize>() {
             Ok(n) if n > 0 => setup::undo(n),

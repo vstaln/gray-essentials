@@ -17,6 +17,7 @@
 - **Commands stop suggesting arguments that are not theirs.** Typing `/cd ` or `/cost ` offered the `/essentials` subcommands, such as `undo`, and Enter could fill one in.
 
 ### Changed
+- **`/cd` gives you a command to paste.** It copies the command that reopens this chat in the other folder. Before this it restarted Gray in the folder you were already in.
 - **After a usage limit resets, work continues in a new chat.** It starts with the same handoff as `/continue`, so the first request no longer resends the whole old conversation. Older gray versions still continue in the same chat.
 - **Skills load only when you ask.** The prompt no longer lists every installed skill or tells the model to load one whenever a task looks similar. One line says how to load a skill by name and how to search by keyword.
 
