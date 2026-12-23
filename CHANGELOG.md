@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Type `@` to pick a file or folder.** The list filters as you type and skips whatever `.gitignore` skips. Enter or Tab puts the path in your message, and an image, PDF, video or audio file is attached instead. Turn it off with the `mention` part. Needs gray 0.3.0 or later.
 - **Shell commands get a readable title.** `cat shot.png` shows as `Viewed shot.png`, `ls src` as `Listed src`, `rg foo` as `Searched foo`. Anything with several steps still says `Ran`. Turn it off with the `command-titles` part. Needs the gray release after 0.2.63.
 
 ### Changed

@@ -47,6 +47,8 @@ into gray core now lives here, on top of the generic host API core exposes.
   to the clipboard; `md` / `txt` write `./gray-<session>.md` / `.txt`; a path
   writes there (`.txt` is plain text, anything else markdown). Tool calls and
   results are kept but cut to about 2,000 characters each; thinking is left out.
+- **`@` files and folders**: type `@` in the input box to filter and insert a
+  path. Ignored files are left out, and images are attached.
 - **Away recap** (`user_return`, 3 min away): one sentence on what you were
   doing last, as a `Recap` card. Skipped when the transcript has not changed
   since the last one.

@@ -10,6 +10,7 @@ mod host;
 mod hotkeys;
 mod intro;
 mod links;
+mod mention;
 mod notify;
 mod panel;
 mod paths;
@@ -160,6 +161,11 @@ const PARTS: &[parts::Part] = &[
         name: "links",
         default: true,
         description: "link #123 in replies to the repo's issues",
+    },
+    parts::Part {
+        name: "mention",
+        default: true,
+        description: "pick files and folders with @ in the input box",
     },
     parts::Part {
         name: "notify",
@@ -449,6 +455,9 @@ fn manifest(parts: &parts::Parts) -> Value {
     }
     if parts.on("vim") {
         hooks.push("input/key");
+    }
+    if parts.on("mention") {
+        hooks.push("input/mention");
     }
     if parts.on("secrets") || parts.on("permissions") || parts.on("guard") {
         hooks.push("tool/before");
@@ -856,6 +865,7 @@ fn handle(
         }
         "command/run" => json!({"id": id, "result": command_run(host, gate, params, enabled)}),
         "input/key" => json!({"id": id, "result": input_key(vim_state, params, enabled)}),
+        "input/mention" => json!({"id": id, "result": mention::list(params)}),
         "tool/before" => json!({"id": id, "result": tool_before(host, gate, params, enabled)}),
         "tool/after" => {
             let mut result = json!({});
