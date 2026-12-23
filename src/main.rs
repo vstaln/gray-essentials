@@ -1,6 +1,7 @@
 mod auto_continue;
 mod btw;
 mod cd;
+mod chats;
 mod copy;
 mod detect;
 mod diff;
@@ -12,6 +13,7 @@ mod handoff;
 mod host;
 mod hotkeys;
 mod intro;
+mod keep_awake;
 mod links;
 mod mention;
 mod notify;
@@ -137,6 +139,11 @@ const PARTS: &[parts::Part] = &[
         description: "copy this chat into a new git worktree",
     },
     parts::Part {
+        name: "chats",
+        default: true,
+        description: "list open chats by whether they need you",
+    },
+    parts::Part {
         name: "command-titles",
         default: true,
         description: "title simple shell commands Viewed, Read, Listed or Searched",
@@ -175,6 +182,11 @@ const PARTS: &[parts::Part] = &[
         name: "thinking",
         default: true,
         description: "hide or show reasoning text in the transcript",
+    },
+    parts::Part {
+        name: "keep-awake",
+        default: true,
+        description: "stop the computer going to sleep during a turn",
     },
     parts::Part {
         name: "links",
@@ -261,7 +273,16 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "/btw",
         "ask a side question without interrupting the main turn",
     ),
-    ("copy", "/copy", "copy the last reply to the clipboard"),
+    (
+        "copy",
+        "/copy",
+        "copy the last reply, or the nth latest, to the clipboard",
+    ),
+    (
+        "chats",
+        "/chats",
+        "list open chats by whether they need you",
+    ),
     (
         "continue",
         "/continue",
@@ -325,6 +346,7 @@ const SETTING_PARTS: &[(&str, &str)] = &[
     ("auto_continue", "auto-continue"),
     ("usage_warnings", "usage-warn"),
     ("notify_on_finish", "notify"),
+    ("keep_awake", "keep-awake"),
     ("break_reminder", "notify"),
     ("vim_mode", "vim"),
     ("permissions_mode", "permissions"),
@@ -334,6 +356,7 @@ const TURN_LOCAL: &[(&str, &str, &[&str])] = &[
     ("usage", "/cost", &["*"]),
     ("btw", "/btw", &["*"]),
     ("copy", "/copy", &["*"]),
+    ("chats", "/chats", &["*"]),
     ("export", "/export", &["*"]),
     ("hotkeys", "/hotkeys", &["*"]),
     ("intro", "/intro", &["*"]),
@@ -469,8 +492,13 @@ fn manifest(parts: &parts::Parts) -> Value {
         || parts.on("title")
         || parts.on("suggest")
         || parts.on("usage-warn")
+        || parts.on("chats")
+        || parts.on("keep-awake")
     {
         hooks.push("turn_end");
+    }
+    if parts.on("chats") || parts.on("keep-awake") {
+        hooks.push("agent/before_start");
     }
     if parts.on("sessions") || parts.on("recap") {
         hooks.push("user_return");
@@ -702,6 +730,7 @@ fn command_run(
     match name {
         "/cost" if parts.on("usage") => return usage::usage_command(&argv),
         "/copy" if parts.on("copy") => return copy::copy_command_with(&session, &argv),
+        "/chats" if parts.on("chats") => return chats::command(&session, &words),
         "/btw" if parts.on("btw") => {
             let raw = params.get("raw").and_then(Value::as_str).unwrap_or("");
             return btw::command(host, params, &argv, raw);
@@ -897,6 +926,7 @@ fn handle(
     params: &Value,
     enabled: &parts::Parts,
 ) -> Value {
+    chats::enter(params);
     match method {
         "plugin/manifest" => {
             if enabled.on("skills") {
@@ -905,6 +935,7 @@ fn handle(
             json!({"id": id, "result": manifest(enabled)})
         }
         "command/run" => json!({"id": id, "result": command_run(host, gate, params, enabled)}),
+        "agent/before_start" => json!({"id": id, "result": {}}),
         "input/key" => json!({"id": id, "result": input_key(vim_state, params, enabled)}),
         "input/mention" => json!({"id": id, "result": mention::list(params)}),
         "tool/before" => json!({"id": id, "result": tool_before(host, gate, params, enabled)}),
@@ -954,6 +985,15 @@ fn handle(
     }
 }
 
+fn turn(session: &str, running: bool, enabled: &parts::Parts) {
+    if enabled.on("chats") {
+        chats::turn(session, running);
+    }
+    if enabled.on("keep-awake") {
+        keep_awake::turn(session, running);
+    }
+}
+
 fn sidecar(enabled: Arc<parts::Parts>) {
     if enabled.on("secrets") {
         secrets::init();
@@ -970,6 +1010,8 @@ fn sidecar(enabled: Arc<parts::Parts>) {
         };
         let method = v.get("method").and_then(Value::as_str).unwrap_or("");
         if method == "plugin/shutdown" {
+            keep_awake::release();
+            chats::shutdown();
             secrets::cleanup();
             if let Some(id) = v.get("id").cloned() {
                 host.write(&json!({"id": id, "result": {}}));
@@ -983,6 +1025,14 @@ fn sidecar(enabled: Arc<parts::Parts>) {
             continue;
         }
         let params = v.get("params").cloned().unwrap_or(Value::Null);
+        let running = match (method, params["type"].as_str()) {
+            ("agent/before_start", _) => Some(true),
+            ("event/notify", Some("turn_end")) => Some(false),
+            _ => None,
+        };
+        if let Some(running) = running {
+            turn(&prompt::session_id(&params), running, &enabled);
+        }
         let Some(id) = v.get("id").cloned() else {
             if method == "event/notify" {
                 let host = host.clone();
@@ -1004,6 +1054,8 @@ fn sidecar(enabled: Arc<parts::Parts>) {
         }));
     }
     host.close();
+    keep_awake::release();
+    chats::shutdown();
     for w in workers {
         let _ = w.join();
     }
@@ -1036,7 +1088,12 @@ fn main() {
             );
         }
         Some("copy") if disabled("copy") => println!("copy is off in this install"),
-        Some("copy") => println!("{}", copy::copy_command("")["text"].as_str().unwrap_or("")),
+        Some("copy") => println!(
+            "{}",
+            copy::copy_command_with("", &args[1..])["text"]
+                .as_str()
+                .unwrap_or("")
+        ),
         Some("export") if disabled("export") => println!("export is off in this install"),
         Some("export") => println!(
             "{}",

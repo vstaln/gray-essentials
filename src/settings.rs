@@ -72,6 +72,12 @@ const ROWS: &[Row] = &[
         kind: Kind::Bool(true),
     },
     Row {
+        key: "keep_awake",
+        label: "Keep the computer awake during a turn",
+        short: "Keep awake",
+        kind: Kind::Bool(true),
+    },
+    Row {
         key: "break_reminder",
         label: "Break reminder after",
         short: "Break reminder",

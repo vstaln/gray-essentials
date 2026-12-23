@@ -9,6 +9,9 @@
 - **See your changes with `/diff`.** It shows staged and unstaged edits plus new files, without using a model turn. Add a path to narrow it.
 - **Branch a chat with `/fork`.** You move to a copy and the original stays as it was.
 - **Work in parallel with `/worktree`.** It makes a git worktree on its own branch, copies the chat into it, and gives you the command to open it.
+- **See which chats need you with `/chats`.** It lists your other open chats as needs input, working or done, and Enter shows what one last said.
+- **Copy an older reply with `/copy 2`.** 1 is the latest, 2 the one before it.
+- **The computer stays awake during a turn.** It no longer sleeps on its own while Gray is working. Turn it off with "Keep awake" in `/essentials`.
 
 ### Fixed
 - **Commands stop suggesting arguments that are not theirs.** Typing `/cd ` or `/cost ` offered the `/essentials` subcommands, such as `undo`, and Enter could fill one in.

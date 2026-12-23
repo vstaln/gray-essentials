@@ -49,6 +49,12 @@ into gray core now lives here, on top of the generic host API core exposes.
   `~/.gray/worktrees/`, copies this chat into it, and copies the command that
   opens it. `/worktree list` shows them; `/worktree rm <name>` removes one and
   keeps its branch, and git refuses if it has uncommitted changes.
+- **`/copy [n | btw]`**: copies the last reply, the nth latest one, or the last
+  `/btw` answer.
+- **`/chats`**: your other open chats, grouped into needs input, working and
+  done. Enter shows a chat's last reply and any prompt it is waiting on.
+- **Keep awake**: the computer does not go to sleep on its own during a turn.
+  Closing the lid still works as usual.
 - **`/export [md | txt | file]`**: the current session's conversation (every
   message on the active branch, including what came before a compaction) for
   carrying the work into another agent harness. Bare `/export` asks: copy to clipboard or save to a file. `clip` copies markdown
@@ -84,7 +90,7 @@ into gray core now lives here, on top of the generic host API core exposes.
   panel to hide it for good (or show it again); the choice is saved and
   running sessions follow it at their next turn.
 - **`/settings` rows** for all of the above (away recap, suggestions, auto
-  titles, issue links, session cleanup, auto-continue, notify on finish, break
+  titles, issue links, session cleanup, auto-continue, notify on finish, keep awake, break
   reminder) — labels and defaults match what core used to ship.
 - **`/essentials update`**: checks `gray update --check`, `gray plugin update --check
   all`, provider CLIs (npm / brew / pipx / uv / the tool's own updater) and

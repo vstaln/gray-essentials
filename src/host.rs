@@ -57,6 +57,7 @@ impl Host {
         if self.closed.load(Ordering::Relaxed) {
             return Err(format!("{method}: host did not answer"));
         }
+        let _asking = (method == "host/ask").then(|| crate::chats::asking(&params));
         let n = self.counter.fetch_add(1, Ordering::Relaxed) + 1;
         let id = format!("qol{n}");
         let (tx, rx) = mpsc::channel();
