@@ -11,6 +11,8 @@ const MAX_TITLE_CHARS: usize = 80;
 
 const SYNTHETIC_USER_PREFIXES: &[&str] = &[
     "[Context update]",
+    "[Background task notification]",
+    "Your usage limit has reset.",
     "<system-reminder>",
     "Subagent finished",
     "[Harness note]",
@@ -46,6 +48,18 @@ pub fn command(params: &Value) -> Value {
         }
         None => json!({"text": "nothing to continue"}),
     }
+}
+
+pub fn for_session(id: &str) -> Option<String> {
+    let root = crate::paths::gray_home().join("sessions");
+    if !valid_id(id) {
+        return None;
+    }
+    build(&root, id)
+}
+
+pub fn has_turns(id: &str) -> bool {
+    valid_id(id) && has_real_turns(&crate::paths::gray_home().join("sessions"), id)
 }
 
 fn valid_id(id: &str) -> bool {
@@ -99,7 +113,7 @@ fn unique_prefix(root: &Path, prefix: &str) -> Option<String> {
     }
 }
 
-fn fnv1a_hex(s: &str) -> String {
+pub fn fnv1a_hex(s: &str) -> String {
     let mut h: u64 = 0xcbf29ce484222325;
     for b in s.bytes() {
         h ^= b as u64;
@@ -274,14 +288,20 @@ fn build(root: &Path, id: &str) -> Option<String> {
         (!text.is_empty()).then_some(text)
     });
 
-    let title = read_title(root, id).or_else(|| first_user.as_deref().map(short_title));
+    let title = read_title(root, id).or_else(|| {
+        let first = first_user.as_deref()?;
+        Some(short_title(
+            carried_request(first).as_deref().unwrap_or(first),
+        ))
+    });
     let mut out = match &title {
         Some(t) => format!("Continue from the \"{t}\" chat ({id})."),
         None => format!("Continue from chat {id}."),
     };
     let mut quoted_something = false;
     if let Some((_, text)) = &last_user {
-        let (head, cut) = head_slice(text, REQUEST_CHARS);
+        let carried = carried_request(text);
+        let (head, cut) = head_slice(carried.as_deref().unwrap_or(text), REQUEST_CHARS);
         out.push_str("\n\nLast request:\n");
         out.push_str(&quoted(&head, false, cut));
         quoted_something = true;
@@ -290,14 +310,27 @@ fn build(root: &Path, id: &str) -> Option<String> {
         let (tail, cut) = tail_slice(&text, REPLY_CHARS);
         out.push_str("\n\nWhere it left off (end of the last reply):\n");
         out.push_str(&quoted(&tail, cut, false));
-        if let Some((Some(entry_id), _)) = last_user {
-            out.push_str(&format!(
-                "\n\nEarlier turns: `kit recall --id {id}:{entry_id} --around 5` (raise --around for more)."
-            ));
-        }
         quoted_something = true;
     }
+    if let Some((Some(entry_id), _)) = last_user {
+        out.push_str(&format!(
+            "\n\nEarlier turns: `kit recall --id {id}:{entry_id} --around 5` (raise --around for more)."
+        ));
+    }
     quoted_something.then_some(out)
+}
+
+fn carried_request(text: &str) -> Option<String> {
+    if !text.starts_with("Continue from ") {
+        return None;
+    }
+    let (_, rest) = text.split_once("\n\nLast request:\n")?;
+    let lines: Vec<&str> = rest
+        .lines()
+        .map_while(|l| l.strip_prefix('>'))
+        .map(|l| l.strip_prefix(' ').unwrap_or(l))
+        .collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 fn short_title(text: &str) -> String {

@@ -57,6 +57,7 @@ impl Host {
         if self.closed.load(Ordering::Relaxed) {
             return Err(format!("{method}: host did not answer"));
         }
+        let _asking = (method == "host/ask").then(|| crate::chats::asking(&params));
         let n = self.counter.fetch_add(1, Ordering::Relaxed) + 1;
         let id = format!("qol{n}");
         let (tx, rx) = mpsc::channel();
@@ -133,6 +134,15 @@ impl Host {
 
     pub fn session_title(&self, title: &str) -> bool {
         ok_bool(self.call("host/session_title", json!({"title": title}), HOST_TTL))
+    }
+
+    pub fn new_session(&self, session: &str, text: &str) -> bool {
+        self.call(
+            "host/new_session",
+            json!({"session": session, "text": text}),
+            HOST_TTL,
+        )
+        .is_ok_and(|v| v["ok"] == true)
     }
 
     pub fn inject(&self, text: &str) -> bool {

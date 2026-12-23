@@ -157,7 +157,7 @@ pub fn pick() -> Option<String> {
 pub fn apply(name: &str) -> String {
     if name == "gray" || name.eq_ignore_ascii_case("default") {
         return match super::persist_theme(None) {
-            Ok(()) => "theme gray (built-in) — restart gray to apply".into(),
+            Ok(()) => "theme gray (built-in) — restart Gray to apply".into(),
             Err(e) => format!("built-in set but not saved: {e}"),
         };
     }
@@ -169,7 +169,7 @@ pub fn apply(name: &str) -> String {
         return format!("no such theme `{name}` — /theme lists them");
     }
     match super::persist_theme(Some(name)) {
-        Ok(()) => format!("theme {name} — restart gray to apply"),
+        Ok(()) => format!("theme {name} — restart Gray to apply"),
         Err(e) => format!("theme {name} not saved: {e}"),
     }
 }

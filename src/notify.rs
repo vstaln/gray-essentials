@@ -34,7 +34,7 @@ pub fn turn_end(host: &Host, params: &Value) {
         return;
     }
     let body = turn_message(host, failed);
-    host.notify("gray", &body);
+    host.notify("Gray", &body);
 }
 
 fn focused(params: &Value) -> bool {
@@ -71,7 +71,7 @@ fn break_reminder(host: &Host, took: Duration) {
     };
     if let Some(minutes) = remind {
         host.notify(
-            "gray",
+            "Gray",
             &format!("You've been working for {minutes} min. Time for a short break?"),
         );
     }

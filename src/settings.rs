@@ -55,7 +55,7 @@ const ROWS: &[Row] = &[
     },
     Row {
         key: "auto_continue",
-        label: "Continue after usage limit resets",
+        label: "Continue in a new chat after usage limit resets",
         short: "Continue after limit",
         kind: Kind::Bool(true),
     },
@@ -69,6 +69,12 @@ const ROWS: &[Row] = &[
         key: "notify_on_finish",
         label: "Notify when a turn finishes while you're away",
         short: "Notify when done",
+        kind: Kind::Bool(true),
+    },
+    Row {
+        key: "keep_awake",
+        label: "Keep the computer awake during a turn",
+        short: "Keep awake",
         kind: Kind::Bool(true),
     },
     Row {

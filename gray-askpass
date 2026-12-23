@@ -6,7 +6,7 @@ dir="${GRAY_HOME:-$HOME/.gray}/secrets"
 mkdir -p "$dir" && chmod 700 "$dir"
 ask=/usr/bin/gnome-ssh-askpass
 [ -x "$ask" ] || ask=/usr/libexec/gcr4-ssh-askpass
-if pw=$("$ask" "gray session $session asks to run as root:
+if pw=$("$ask" "Gray session $session asks to run as root:
 $cmd"); then
     result=approved
 else

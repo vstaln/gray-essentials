@@ -532,8 +532,8 @@ pub fn manifest() -> serde_json::Value {
         "protocol": PROTOCOL,
         "tools": [],
         "description": "choose how tool calls get approved",
-        "commands": ["/permissions", "/perms", "/access"],
-        "command_descriptions": {"/permissions": "choose how tool calls get approved", "/perms": "choose how tool calls get approved", "/access": "choose how tool calls get approved", "/confirm": "list or toggle dangerous-command prompts", "/gate": "deny tools by name, permanently"},
+        "commands": ["/permissions"],
+        "command_descriptions": {"/permissions": "choose how tool calls get approved", "/confirm": "list or toggle dangerous-command prompts", "/gate": "deny tools by name, permanently"},
         "hooks": [HOOK_TOOL_BEFORE],
         // `host/ask` is a gated host surface: undeclared, gray refuses it
         // (`capability_not_granted`) and every Ask verdict became a deny.

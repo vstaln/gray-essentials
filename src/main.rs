@@ -1,14 +1,21 @@
 mod auto_continue;
+mod btw;
 mod cd;
+mod chats;
 mod copy;
 mod detect;
+mod diff;
 mod export;
+mod fork;
+mod git;
 mod guard;
 mod handoff;
 mod host;
 mod hotkeys;
 mod intro;
+mod keep_awake;
 mod links;
+mod mention;
 mod notify;
 mod panel;
 mod paths;
@@ -26,11 +33,13 @@ mod status_command;
 mod suggest;
 mod templates;
 mod themes;
+mod thinking;
 mod title;
 mod update;
 mod usage;
 mod usage_warn;
 mod vim;
+mod worktree;
 
 use std::io::{BufRead, IsTerminal};
 use std::sync::{Arc, Mutex};
@@ -46,22 +55,22 @@ pub const PLUGIN_NAME: &str = "essentials";
 pub const PROTOCOL: &str = "1.1";
 pub const COMMAND: &str = "/essentials";
 
-pub const WELCOME: &str = "Welcome to gray by alignment\ngray is a minimal agent that runs tools, edits code, and works with any model provider.";
+pub const WELCOME: &str = "Welcome to Gray by alignment\nGray is a minimal agent that runs tools, edits code, and works with any model provider.";
 
 const USAGE: &str = "/essentials               sessions, features, detected tools, updates (alias: /qol)\n\
 /essentials setup [tool]  import rules, skills, MCP servers and a subscription plugin\n\
 /essentials undo [n]      revert the last n imports (default 1)\n\
 /essentials dismiss <t>   never mention a detected tool again\n\
 /essentials scanned       what the detector looked at and found\n\
-/essentials update        update provider CLIs, plugins and gray in one go\n\
+/essentials update        update provider CLIs, plugins and Gray in one go\n\
 /essentials first-run     the first-run welcome\n\
 /essentials sessions dismiss  clear the interrupted-session hint\n\
 \n\
 /theme [name]         pick or set a color theme (alias: /palettes)\n\
-/permissions [mode]   view or change tool approval mode (aliases: /perms, /access)\n\
+/permissions [mode]   view or change tool approval mode\n\
 /secrets              list secret names, lifetimes and last use (never values)\n\
 /skills [name|verb]   list, run, search, install and toggle agent skills\n\
-/cd [path]            change gray's working directory and resume here (alias: /chdir)";
+/cd [path]            reopen this chat in another folder";
 
 const PARTS: &[parts::Part] = &[
     parts::Part {
@@ -105,9 +114,34 @@ const PARTS: &[parts::Part] = &[
         description: "continue a turn after a usage-limit reset",
     },
     parts::Part {
+        name: "btw",
+        default: true,
+        description: "side questions in a non-blocking card above the composer",
+    },
+    parts::Part {
         name: "cd",
         default: true,
-        description: "change the working directory and resume here",
+        description: "reopen this chat in another folder",
+    },
+    parts::Part {
+        name: "diff",
+        default: true,
+        description: "show uncommitted changes, new files included",
+    },
+    parts::Part {
+        name: "fork",
+        default: true,
+        description: "branch this chat and keep the original",
+    },
+    parts::Part {
+        name: "worktree",
+        default: true,
+        description: "copy this chat into a new git worktree",
+    },
+    parts::Part {
+        name: "chats",
+        default: true,
+        description: "list open chats by whether they need you",
     },
     parts::Part {
         name: "command-titles",
@@ -145,9 +179,24 @@ const PARTS: &[parts::Part] = &[
         description: "toggle the logo intro",
     },
     parts::Part {
+        name: "thinking",
+        default: true,
+        description: "hide or show reasoning text in the transcript",
+    },
+    parts::Part {
+        name: "keep-awake",
+        default: true,
+        description: "stop the computer going to sleep during a turn",
+    },
+    parts::Part {
         name: "links",
         default: true,
         description: "link #123 in replies to the repo's issues",
+    },
+    parts::Part {
+        name: "mention",
+        default: true,
+        description: "pick files and folders with @ in the input box",
     },
     parts::Part {
         name: "notify",
@@ -192,7 +241,7 @@ const PARTS: &[parts::Part] = &[
     parts::Part {
         name: "update",
         default: true,
-        description: "update provider CLIs, plugins and gray in one go",
+        description: "update provider CLIs, plugins and Gray in one go",
     },
     parts::Part {
         name: "usage",
@@ -219,7 +268,21 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "import rules, skills and MCP servers from other tools",
     ),
     ("usage", "/cost", "show token usage and cost estimates"),
-    ("copy", "/copy", "copy the last reply to the clipboard"),
+    (
+        "btw",
+        "/btw",
+        "ask a side question without interrupting the main turn",
+    ),
+    (
+        "copy",
+        "/copy",
+        "copy the last reply, or the nth latest, to the clipboard",
+    ),
+    (
+        "chats",
+        "/chats",
+        "list open chats by whether they need you",
+    ),
     (
         "continue",
         "/continue",
@@ -232,11 +295,22 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("hotkeys", "/hotkeys", "show keybindings and your overrides"),
     ("intro", "/intro", "toggle the logo intro"),
-    ("cd", "/cd", "change the working directory and resume here"),
     (
-        "cd",
-        "/chdir",
-        "change the working directory and resume here",
+        "thinking",
+        "/thinking",
+        "hide or show reasoning text in the transcript",
+    ),
+    ("cd", "/cd", "reopen this chat in another folder"),
+    (
+        "diff",
+        "/diff",
+        "show uncommitted changes, new files included",
+    ),
+    ("fork", "/fork", "branch this chat and keep the original"),
+    (
+        "worktree",
+        "/worktree",
+        "copy this chat into a new git worktree",
     ),
     ("themes", "/theme", "pick or apply a color theme"),
     ("themes", "/palettes", "list or install color palettes"),
@@ -245,8 +319,6 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "/permissions",
         "view or set tool approval mode",
     ),
-    ("permissions", "/perms", "alias for /permissions"),
-    ("permissions", "/access", "alias for /permissions"),
     (
         "permissions",
         "/confirm",
@@ -274,6 +346,7 @@ const SETTING_PARTS: &[(&str, &str)] = &[
     ("auto_continue", "auto-continue"),
     ("usage_warnings", "usage-warn"),
     ("notify_on_finish", "notify"),
+    ("keep_awake", "keep-awake"),
     ("break_reminder", "notify"),
     ("vim_mode", "vim"),
     ("permissions_mode", "permissions"),
@@ -281,20 +354,26 @@ const SETTING_PARTS: &[(&str, &str)] = &[
 
 const TURN_LOCAL: &[(&str, &str, &[&str])] = &[
     ("usage", "/cost", &["*"]),
+    ("btw", "/btw", &["*"]),
     ("copy", "/copy", &["*"]),
+    ("chats", "/chats", &["*"]),
     ("export", "/export", &["*"]),
     ("hotkeys", "/hotkeys", &["*"]),
     ("intro", "/intro", &["*"]),
+    ("thinking", "/thinking", &["*"]),
     ("quality-of-life", "/essentials", &["scanned"]),
     ("quality-of-life", "/qol", &["scanned"]),
     ("permissions", "/permissions", &["*"]),
-    ("permissions", "/perms", &["*"]),
-    ("permissions", "/access", &["*"]),
+    ("diff", "/diff", &["*"]),
     ("secrets", "/secrets", &["*"]),
 ];
 
 const COMMAND_COMPLETIONS: &[(&str, &str, &[&str])] = &[
+    ("btw", "/btw", &["clear", "log", "promote"]),
+    ("copy", "/copy", &["btw"]),
     ("export", "/export", &["clip", "md", "txt", "help"]),
+    ("setup", "/setup", &["undo", "dismiss", "scanned"]),
+    ("worktree", "/worktree", &["list", "rm", "help"]),
     (
         "secrets",
         "/secrets",
@@ -303,16 +382,6 @@ const COMMAND_COMPLETIONS: &[(&str, &str, &[&str])] = &[
     (
         "permissions",
         "/permissions",
-        &["auto", "full", "bypass", "read-only"],
-    ),
-    (
-        "permissions",
-        "/perms",
-        &["auto", "full", "bypass", "read-only"],
-    ),
-    (
-        "permissions",
-        "/access",
         &["auto", "full", "bypass", "read-only"],
     ),
 ];
@@ -367,6 +436,14 @@ fn manifest(parts: &parts::Parts) -> Value {
             Value::Array(skills::verb_completions()),
         );
     }
+    for name in commands
+        .iter()
+        .filter(|c| !matches!(c.as_ref(), "/essentials" | "/qol"))
+    {
+        command_completions
+            .entry(name.to_string())
+            .or_insert_with(|| json!([]));
+    }
     let mut completion: Vec<String> = Vec::new();
     if parts.on("quality-of-life") {
         completion.extend(
@@ -415,14 +492,22 @@ fn manifest(parts: &parts::Parts) -> Value {
         || parts.on("title")
         || parts.on("suggest")
         || parts.on("usage-warn")
+        || parts.on("chats")
+        || parts.on("keep-awake")
     {
         hooks.push("turn_end");
+    }
+    if parts.on("chats") || parts.on("keep-awake") {
+        hooks.push("agent/before_start");
     }
     if parts.on("sessions") || parts.on("recap") {
         hooks.push("user_return");
     }
     if parts.on("vim") {
         hooks.push("input/key");
+    }
+    if parts.on("mention") {
+        hooks.push("input/mention");
     }
     if parts.on("secrets") || parts.on("permissions") || parts.on("guard") {
         hooks.push("tool/before");
@@ -435,6 +520,7 @@ fn manifest(parts: &parts::Parts) -> Value {
     }
     let mut capabilities: Vec<&str> = Vec::new();
     if parts.on("auto-continue")
+        || parts.on("diff")
         || parts.on("recap")
         || parts.on("setup")
         || parts.on("update")
@@ -445,7 +531,12 @@ fn manifest(parts: &parts::Parts) -> Value {
     if parts.on("links") {
         capabilities.push("host.links");
     }
-    if parts.on("setup") || parts.on("update") || parts.on("sessions") || parts.on("skills") {
+    if parts.on("setup")
+        || parts.on("update")
+        || parts.on("sessions")
+        || parts.on("skills")
+        || parts.on("btw")
+    {
         capabilities.push("host.turn");
     }
     if parts.on("sessions") || parts.on("update") {
@@ -470,7 +561,6 @@ fn manifest(parts: &parts::Parts) -> Value {
     }
     if parts.on("permissions")
         || parts.on("secrets")
-        || parts.on("cd")
         || parts.on("export")
         || parts.on("setup")
         || parts.on("update")
@@ -478,7 +568,7 @@ fn manifest(parts: &parts::Parts) -> Value {
     {
         capabilities.push("host.ask");
     }
-    if parts.on("cd") || parts.on("update") || parts.on("themes") {
+    if parts.on("update") || parts.on("themes") {
         capabilities.push("host.restart");
     }
     let required_hooks: Vec<&str> = if parts.on("secrets") || parts.on("guard") {
@@ -568,8 +658,17 @@ fn input_key(vim_state: &Mutex<VimState>, params: &Value, parts: &parts::Parts) 
     reply.to_json()
 }
 
+fn session_cwd(params: &Value) -> std::path::PathBuf {
+    params["session"]["cwd"]
+        .as_str()
+        .filter(|c| !c.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_default()
+}
+
 fn command_run(
-    host: &Host,
+    host: &Arc<Host>,
     gate: &permissions::ApprovalGate,
     params: &Value,
     parts: &parts::Parts,
@@ -593,6 +692,15 @@ fn command_run(
     if permissions::COMMANDS.contains(&name) && parts.on("permissions") {
         return permissions::command(name, gate, &argv);
     }
+    if name == "/diff" && parts.on("diff") {
+        return diff::command(&session_cwd(params), &argv);
+    }
+    if name == "/fork" && parts.on("fork") {
+        return fork::command(params);
+    }
+    if name == "/worktree" && parts.on("worktree") {
+        return worktree::command(params, &session_cwd(params), &argv);
+    }
     if name == "/secrets" && parts.on("secrets") {
         return secrets::command(host, &argv);
     }
@@ -613,20 +721,26 @@ fn command_run(
             _ => setup::command(host, words.first().copied()),
         };
     }
-    if (name == "/cd" || name == "/chdir") && parts.on("cd") {
-        return cd::command(host, &argv);
+    if name == "/cd" && parts.on("cd") {
+        return cd::command(params, &session_cwd(params), &argv);
     }
     let session = params["session"]["id"].as_str().unwrap_or("").to_string();
     let words: Vec<&str> = argv.iter().map(String::as_str).collect();
     match name {
         "/cost" if parts.on("usage") => return usage::usage_command(&argv),
-        "/copy" if parts.on("copy") => return copy::copy_command(&session),
+        "/copy" if parts.on("copy") => return copy::copy_command_with(&session, &argv),
+        "/chats" if parts.on("chats") => return chats::command(&session, &words),
+        "/btw" if parts.on("btw") => {
+            let raw = params.get("raw").and_then(Value::as_str).unwrap_or("");
+            return btw::command(host, params, &argv, raw);
+        }
         "/continue" if parts.on("continue") => return handoff::command(params),
         "/export" if parts.on("export") => {
             return export::export_command(Some(host), &session, &argv);
         }
         "/hotkeys" if parts.on("hotkeys") => return hotkeys::hotkeys_command(&argv),
         "/intro" if parts.on("intro") => return intro::intro_command(&argv),
+        "/thinking" if parts.on("thinking") => return thinking::thinking_command(&argv),
         _ => {}
     }
     let rest = params.get("raw").and_then(Value::as_str).unwrap_or("");
@@ -649,7 +763,7 @@ fn command_run(
         ["--pick", .., pick] => panel::pick(host, params, &session, pick),
         ["help"] => json!({"text": USAGE}),
         ["setup", rest @ ..] if parts.on("setup") => setup::command(host, rest.first().copied()),
-        ["cd", ..] | ["chdir", ..] if parts.on("cd") => cd::command(host, &argv[1..]),
+        ["cd", ..] if parts.on("cd") => cd::command(params, &session_cwd(params), &argv[1..]),
         ["undo"] if parts.on("setup") => setup::undo(1),
         ["undo", n] if parts.on("setup") => match n.parse::<usize>() {
             Ok(n) if n > 0 => setup::undo(n),
@@ -803,7 +917,7 @@ fn merge_after(mut base: Value, next: Value) -> Value {
 }
 
 fn handle(
-    host: &Host,
+    host: &Arc<Host>,
     vim_state: &Mutex<VimState>,
     gate: &permissions::ApprovalGate,
     id: Value,
@@ -811,6 +925,7 @@ fn handle(
     params: &Value,
     enabled: &parts::Parts,
 ) -> Value {
+    chats::enter(params);
     match method {
         "plugin/manifest" => {
             if enabled.on("skills") {
@@ -819,7 +934,9 @@ fn handle(
             json!({"id": id, "result": manifest(enabled)})
         }
         "command/run" => json!({"id": id, "result": command_run(host, gate, params, enabled)}),
+        "agent/before_start" => json!({"id": id, "result": {}}),
         "input/key" => json!({"id": id, "result": input_key(vim_state, params, enabled)}),
+        "input/mention" => json!({"id": id, "result": mention::list(params)}),
         "tool/before" => json!({"id": id, "result": tool_before(host, gate, params, enabled)}),
         "tool/after" => {
             let mut result = json!({});
@@ -867,6 +984,15 @@ fn handle(
     }
 }
 
+fn turn(session: &str, running: bool, enabled: &parts::Parts) {
+    if enabled.on("chats") {
+        chats::turn(session, running);
+    }
+    if enabled.on("keep-awake") {
+        keep_awake::turn(session, running);
+    }
+}
+
 fn sidecar(enabled: Arc<parts::Parts>) {
     if enabled.on("secrets") {
         secrets::init();
@@ -883,6 +1009,8 @@ fn sidecar(enabled: Arc<parts::Parts>) {
         };
         let method = v.get("method").and_then(Value::as_str).unwrap_or("");
         if method == "plugin/shutdown" {
+            keep_awake::release();
+            chats::shutdown();
             secrets::cleanup();
             if let Some(id) = v.get("id").cloned() {
                 host.write(&json!({"id": id, "result": {}}));
@@ -896,6 +1024,14 @@ fn sidecar(enabled: Arc<parts::Parts>) {
             continue;
         }
         let params = v.get("params").cloned().unwrap_or(Value::Null);
+        let running = match (method, params["type"].as_str()) {
+            ("agent/before_start", _) => Some(true),
+            ("event/notify", Some("turn_end")) => Some(false),
+            _ => None,
+        };
+        if let Some(running) = running {
+            turn(&prompt::session_id(&params), running, &enabled);
+        }
         let Some(id) = v.get("id").cloned() else {
             if method == "event/notify" {
                 let host = host.clone();
@@ -917,6 +1053,8 @@ fn sidecar(enabled: Arc<parts::Parts>) {
         }));
     }
     host.close();
+    keep_awake::release();
+    chats::shutdown();
     for w in workers {
         let _ = w.join();
     }
@@ -949,7 +1087,12 @@ fn main() {
             );
         }
         Some("copy") if disabled("copy") => println!("copy is off in this install"),
-        Some("copy") => println!("{}", copy::copy_command("")["text"].as_str().unwrap_or("")),
+        Some("copy") => println!(
+            "{}",
+            copy::copy_command_with("", &args[1..])["text"]
+                .as_str()
+                .unwrap_or("")
+        ),
         Some("export") if disabled("export") => println!("export is off in this install"),
         Some("export") => println!(
             "{}",
@@ -971,6 +1114,13 @@ fn main() {
                 .as_str()
                 .unwrap_or("")
         ),
+        Some("thinking") if disabled("thinking") => println!("thinking is off in this install"),
+        Some("thinking") => println!(
+            "{}",
+            thinking::thinking_command(&args[1..])["text"]
+                .as_str()
+                .unwrap_or("")
+        ),
         Some("scanned") if disabled("detect") => println!("detect is off in this install"),
         Some("scanned") => {
             println!(
@@ -989,7 +1139,7 @@ fn main() {
         Some(_) => println!("{USAGE}"),
         None if std::io::stdin().is_terminal() => {
             eprintln!(
-                "gray-essentials is a gray plugin sidecar — install with `gray plugin install`"
+                "gray-essentials is a Gray plugin sidecar — install with `gray plugin install`"
             );
         }
         None => sidecar(Arc::new(enabled)),

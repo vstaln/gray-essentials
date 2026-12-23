@@ -7,25 +7,42 @@ use serde_json::{Value, json};
 
 use crate::paths::gray_home;
 
-fn last_assistant_text(path: &std::path::Path) -> Option<String> {
-    let raw = std::fs::read_to_string(path).ok()?;
-    raw.lines().rev().find_map(|line| {
-        if !line.contains("\"assistant\"") {
-            return None;
+pub fn message_text(message: &Value) -> Option<String> {
+    let text = message["content"]
+        .as_array()?
+        .iter()
+        .filter(|b| b["type"].as_str() == Some("text"))
+        .filter_map(|b| b["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    (!text.trim().is_empty()).then(|| text.trim().to_string())
+}
+
+fn nth_reply(path: &std::path::Path, n: usize) -> Result<String, usize> {
+    let raw = std::fs::read_to_string(path).unwrap_or_default();
+    let mut seen = 0;
+    let mut taken = false;
+    for line in raw.lines().rev() {
+        let Ok(entry) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let message = &entry["message"];
+        let Some(text) = message_text(message) else {
+            continue;
+        };
+        match message["role"].as_str() {
+            Some("user") => taken = false,
+            Some("assistant") if !taken => {
+                taken = true;
+                seen += 1;
+                if seen == n {
+                    return Ok(text);
+                }
+            }
+            _ => {}
         }
-        let v: Value = serde_json::from_str(line).ok()?;
-        if v["message"]["role"].as_str() != Some("assistant") {
-            return None;
-        }
-        let text: String = v["message"]["content"]
-            .as_array()?
-            .iter()
-            .filter(|b| b["type"].as_str() == Some("text"))
-            .map(|b| b["text"].as_str().unwrap_or("").to_string())
-            .collect::<Vec<_>>()
-            .join("\n");
-        (!text.trim().is_empty()).then(|| text.trim().to_string())
-    })
+    }
+    Err(seen)
 }
 
 pub fn session_path(sid: &str) -> Option<std::path::PathBuf> {
@@ -85,16 +102,45 @@ pub fn copy_to_clipboard(text: &str) -> bool {
 }
 
 /// `command/run` for /copy — `params.session.id` names the live session.
-pub fn copy_command(session_id: &str) -> Value {
-    let Some(path) = session_path(session_id) else {
-        return json!({"text": "nothing to copy — no session file found"});
+pub fn copy_command_with(session_id: &str, argv: &[String]) -> Value {
+    if argv.first().map(String::as_str) == Some("btw") {
+        let Some(text) = crate::btw::latest_answer(session_id) else {
+            return json!({"text": "nothing to copy — no /btw answer yet"});
+        };
+        return if copy_to_clipboard(&text) {
+            json!({"text": format!("copied {} chars from /btw to clipboard", text.chars().count())})
+        } else {
+            json!({"text": format!("no clipboard available — /btw answer:\n{text}")})
+        };
+    }
+    let n = match argv {
+        [] => 1,
+        [n] => match n.parse::<usize>() {
+            Ok(n) if n > 0 => n,
+            _ => return json!({"text": USAGE}),
+        },
+        _ => return json!({"text": USAGE}),
     };
-    let Some(text) = last_assistant_text(&path) else {
-        return json!({"text": "nothing to copy yet — no assistant response this session"});
+    copy_reply(session_id, n)
+}
+
+const USAGE: &str = "usage: /copy [n|btw]";
+
+fn copy_reply(session_id: &str, n: usize) -> Value {
+    let Some(path) = session_path(session_id) else {
+        return json!({"text": "nothing to copy \u{2014} no session file found"});
+    };
+    let text = match nth_reply(&path, n) {
+        Ok(text) => text,
+        Err(0) => {
+            return json!({"text": "nothing to copy yet \u{2014} no assistant response this session"});
+        }
+        Err(1) => return json!({"text": "there is only 1 reply in this chat"}),
+        Err(seen) => return json!({"text": format!("there are only {seen} replies in this chat")}),
     };
     if copy_to_clipboard(&text) {
         json!({"text": format!("copied {} chars to clipboard", text.chars().count())})
     } else {
-        json!({"text": format!("no clipboard available — response:\n{text}")})
+        json!({"text": format!("no clipboard available \u{2014} response:\n{text}")})
     }
 }

@@ -2,108 +2,42 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::host::{self, Host};
-use crate::paths;
+use crate::{copy, handoff, paths, worktree};
 
-pub fn command(host: &Host, args: &[String]) -> Value {
+pub fn command(params: &Value, cwd: &Path, args: &[String]) -> Value {
     let target = args.join(" ");
-    let target = target.trim();
-    let Some(dir) = resolve(target) else {
-        let shown = absolute(target)
-            .map(|p| paths::tilde(&p))
-            .unwrap_or_else(|| target.to_string());
-        return json!({"text": format!("not a directory: {shown}")});
+    let target = absolute(cwd, target.trim());
+    let dir = match std::fs::canonicalize(&target) {
+        Ok(dir) if dir.is_dir() => dir,
+        _ => return json!({"text": format!("not a directory: {}", paths::tilde(&target))}),
     };
-    if cwd().is_some_and(|here| here == dir) {
+    if std::fs::canonicalize(cwd).is_ok_and(|here| here == dir) {
         return json!({"text": format!("already in {}", paths::tilde(&dir))});
     }
-    if let Some(project) = cwd().as_deref().and_then(worktree)
-        && !dir.starts_with(&project)
-    {
-        match confirm(host, &project, &dir) {
-            Ok(true) => {}
-            Ok(false) => return json!({"text": "change directory cancelled"}),
-            Err(e) => {
-                return json!({
-                    "text": format!("change directory needs confirmation: {e}")
-                });
-            }
-        }
-    }
-    match host.call(
-        "host/restart",
-        json!({"resume": true, "cwd": dir}),
-        host::HOST_TTL,
-    ) {
-        Ok(_) => json!({
-            "text": format!(
-                "changing directory to {} — restarting gray (same conversation)…",
-                paths::tilde(&dir)
-            )
-        }),
-        Err(e) => json!({"text": format!("could not change directory: {e}")}),
-    }
-}
-
-fn cwd() -> Option<PathBuf> {
-    let cwd = std::env::current_dir().ok()?;
-    Some(std::fs::canonicalize(&cwd).unwrap_or(cwd))
-}
-
-fn absolute(target: &str) -> Option<PathBuf> {
-    let path = if target.is_empty() {
-        paths::home()
-    } else if let Some(rest) = target.strip_prefix('~') {
-        let rest = rest.trim_start_matches(&['/', '\\'][..]);
-        paths::home().join(rest)
+    let id = params["session"]["id"].as_str().unwrap_or("");
+    let resume = if handoff::has_turns(id) {
+        format!(" -r {id}")
     } else {
-        PathBuf::from(target)
+        String::new()
     };
-    Some(if path.is_absolute() {
-        path
+    let open = format!("cd {} && gray{resume}", worktree::quoted(&dir));
+    let how = if copy::copy_to_clipboard(&open) {
+        "quit Gray, then paste this (copied):"
     } else {
-        cwd()?.join(path)
-    })
+        "quit Gray, then run this:"
+    };
+    json!({"text": format!("{how}\n{open}")})
 }
 
-fn resolve(target: &str) -> Option<PathBuf> {
-    let path = std::fs::canonicalize(absolute(target)?).ok()?;
-    path.is_dir().then_some(path)
-}
-
-fn worktree(cwd: &Path) -> Option<PathBuf> {
-    let out = std::process::Command::new("git")
-        .arg("-C")
-        .arg(cwd)
-        .args(["rev-parse", "--show-toplevel"])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
+fn absolute(cwd: &Path, target: &str) -> PathBuf {
+    if target.is_empty() || target == "~" {
+        return paths::home();
     }
-    let top = String::from_utf8(out.stdout).ok()?;
-    let top = PathBuf::from(top.trim());
-    let top = std::fs::canonicalize(&top).unwrap_or(top);
-    top.is_dir().then_some(top)
-}
-
-fn confirm(host: &Host, project: &Path, target: &Path) -> Result<bool, String> {
-    let questions = json!([{
-        "id": "confirm",
-        "header": "Change directory",
-        "question": "Target is outside this project:",
-        "detail": format!(
-            "{}\ncurrent project: {}",
-            paths::tilde(target),
-            paths::tilde(project)
-        ),
-        "options": [
-            {"label": "Change", "description": "restart gray in the new directory"},
-            {"label": "Cancel", "description": "stay where you are"}
-        ],
-        "no_other": true
-    }]);
-    let answer = host.ask(questions)?;
-    Ok(host::answer_labels(&answer, "confirm")
-        .is_some_and(|labels| labels.iter().any(|l| l == "Change")))
+    match target
+        .strip_prefix("~/")
+        .or_else(|| target.strip_prefix("~\\"))
+    {
+        Some(rest) => paths::home().join(rest),
+        None => cwd.join(target),
+    }
 }

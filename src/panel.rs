@@ -167,7 +167,7 @@ fn tool(host: &Host, id: &str, key: &str) -> Value {
         ("u", Some((n, _))) => setup::undo_import(n),
         ("u", None) => json!({"text": format!("nothing imported from {}", t.name)}),
         (_, Some((n, summary))) if detect::imported(&State::load(), t.id) => json!({
-            "text": format!("{} imported (#{n}): {summary}\nu in /qol \u{203a} Set-up tools undoes it", t.name)
+            "text": format!("{} imported (#{n}): {summary}\nu in /essentials \u{203a} Set-up tools undoes it", t.name)
         }),
         (_, None) if detect::imported(&State::load(), t.id) => {
             let spec = sources::sub_plugin(t.id).map_or(t.id, |s| s.spec);
