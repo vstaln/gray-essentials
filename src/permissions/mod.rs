@@ -16,7 +16,7 @@ use core::{
     run_permissions_command, save_rule,
 };
 
-pub const COMMANDS: &[&str] = &["/permissions", "/perms", "/access", "/confirm", "/gate"];
+pub const COMMANDS: &[&str] = &["/permissions", "/confirm", "/gate"];
 
 const DANGER_QUESTION_ID: &str = "confirm-dangerous";
 

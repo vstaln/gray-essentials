@@ -58,6 +58,10 @@ pub fn for_session(id: &str) -> Option<String> {
     build(&root, id)
 }
 
+pub fn has_turns(id: &str) -> bool {
+    valid_id(id) && has_real_turns(&crate::paths::gray_home().join("sessions"), id)
+}
+
 fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
@@ -109,7 +113,7 @@ fn unique_prefix(root: &Path, prefix: &str) -> Option<String> {
     }
 }
 
-fn fnv1a_hex(s: &str) -> String {
+pub fn fnv1a_hex(s: &str) -> String {
     let mut h: u64 = 0xcbf29ce484222325;
     for b in s.bytes() {
         h ^= b as u64;

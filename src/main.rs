@@ -3,7 +3,10 @@ mod btw;
 mod cd;
 mod copy;
 mod detect;
+mod diff;
 mod export;
+mod fork;
+mod git;
 mod guard;
 mod handoff;
 mod host;
@@ -34,6 +37,7 @@ mod update;
 mod usage;
 mod usage_warn;
 mod vim;
+mod worktree;
 
 use std::io::{BufRead, IsTerminal};
 use std::sync::{Arc, Mutex};
@@ -61,10 +65,10 @@ const USAGE: &str = "/essentials               sessions, features, detected tool
 /essentials sessions dismiss  clear the interrupted-session hint\n\
 \n\
 /theme [name]         pick or set a color theme (alias: /palettes)\n\
-/permissions [mode]   view or change tool approval mode (aliases: /perms, /access)\n\
+/permissions [mode]   view or change tool approval mode\n\
 /secrets              list secret names, lifetimes and last use (never values)\n\
 /skills [name|verb]   list, run, search, install and toggle agent skills\n\
-/cd [path]            change Gray's working directory and resume here (alias: /chdir)";
+/cd [path]            change Gray's working directory and resume here";
 
 const PARTS: &[parts::Part] = &[
     parts::Part {
@@ -116,6 +120,21 @@ const PARTS: &[parts::Part] = &[
         name: "cd",
         default: true,
         description: "change the working directory and resume here",
+    },
+    parts::Part {
+        name: "diff",
+        default: true,
+        description: "show uncommitted changes, new files included",
+    },
+    parts::Part {
+        name: "fork",
+        default: true,
+        description: "branch this chat and keep the original",
+    },
+    parts::Part {
+        name: "worktree",
+        default: true,
+        description: "copy this chat into a new git worktree",
     },
     parts::Part {
         name: "command-titles",
@@ -262,9 +281,15 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("cd", "/cd", "change the working directory and resume here"),
     (
-        "cd",
-        "/chdir",
-        "change the working directory and resume here",
+        "diff",
+        "/diff",
+        "show uncommitted changes, new files included",
+    ),
+    ("fork", "/fork", "branch this chat and keep the original"),
+    (
+        "worktree",
+        "/worktree",
+        "copy this chat into a new git worktree",
     ),
     ("themes", "/theme", "pick or apply a color theme"),
     ("themes", "/palettes", "list or install color palettes"),
@@ -273,8 +298,6 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "/permissions",
         "view or set tool approval mode",
     ),
-    ("permissions", "/perms", "alias for /permissions"),
-    ("permissions", "/access", "alias for /permissions"),
     (
         "permissions",
         "/confirm",
@@ -318,8 +341,7 @@ const TURN_LOCAL: &[(&str, &str, &[&str])] = &[
     ("quality-of-life", "/essentials", &["scanned"]),
     ("quality-of-life", "/qol", &["scanned"]),
     ("permissions", "/permissions", &["*"]),
-    ("permissions", "/perms", &["*"]),
-    ("permissions", "/access", &["*"]),
+    ("diff", "/diff", &["*"]),
     ("secrets", "/secrets", &["*"]),
 ];
 
@@ -327,6 +349,8 @@ const COMMAND_COMPLETIONS: &[(&str, &str, &[&str])] = &[
     ("btw", "/btw", &["clear", "log", "promote"]),
     ("copy", "/copy", &["btw"]),
     ("export", "/export", &["clip", "md", "txt", "help"]),
+    ("setup", "/setup", &["undo", "dismiss", "scanned"]),
+    ("worktree", "/worktree", &["list", "rm", "help"]),
     (
         "secrets",
         "/secrets",
@@ -335,16 +359,6 @@ const COMMAND_COMPLETIONS: &[(&str, &str, &[&str])] = &[
     (
         "permissions",
         "/permissions",
-        &["auto", "full", "bypass", "read-only"],
-    ),
-    (
-        "permissions",
-        "/perms",
-        &["auto", "full", "bypass", "read-only"],
-    ),
-    (
-        "permissions",
-        "/access",
         &["auto", "full", "bypass", "read-only"],
     ),
 ];
@@ -398,6 +412,14 @@ fn manifest(parts: &parts::Parts) -> Value {
             "/skills".to_string(),
             Value::Array(skills::verb_completions()),
         );
+    }
+    for name in commands
+        .iter()
+        .filter(|c| !matches!(c.as_ref(), "/essentials" | "/qol"))
+    {
+        command_completions
+            .entry(name.to_string())
+            .or_insert_with(|| json!([]));
     }
     let mut completion: Vec<String> = Vec::new();
     if parts.on("quality-of-life") {
@@ -470,6 +492,7 @@ fn manifest(parts: &parts::Parts) -> Value {
     }
     let mut capabilities: Vec<&str> = Vec::new();
     if parts.on("auto-continue")
+        || parts.on("diff")
         || parts.on("recap")
         || parts.on("setup")
         || parts.on("update")
@@ -608,6 +631,15 @@ fn input_key(vim_state: &Mutex<VimState>, params: &Value, parts: &parts::Parts) 
     reply.to_json()
 }
 
+fn session_cwd(params: &Value) -> std::path::PathBuf {
+    params["session"]["cwd"]
+        .as_str()
+        .filter(|c| !c.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_default()
+}
+
 fn command_run(
     host: &Arc<Host>,
     gate: &permissions::ApprovalGate,
@@ -633,6 +665,15 @@ fn command_run(
     if permissions::COMMANDS.contains(&name) && parts.on("permissions") {
         return permissions::command(name, gate, &argv);
     }
+    if name == "/diff" && parts.on("diff") {
+        return diff::command(&session_cwd(params), &argv);
+    }
+    if name == "/fork" && parts.on("fork") {
+        return fork::command(params);
+    }
+    if name == "/worktree" && parts.on("worktree") {
+        return worktree::command(params, &session_cwd(params), &argv);
+    }
     if name == "/secrets" && parts.on("secrets") {
         return secrets::command(host, &argv);
     }
@@ -653,7 +694,7 @@ fn command_run(
             _ => setup::command(host, words.first().copied()),
         };
     }
-    if (name == "/cd" || name == "/chdir") && parts.on("cd") {
+    if name == "/cd" && parts.on("cd") {
         return cd::command(host, &argv);
     }
     let session = params["session"]["id"].as_str().unwrap_or("").to_string();
@@ -694,7 +735,7 @@ fn command_run(
         ["--pick", .., pick] => panel::pick(host, params, &session, pick),
         ["help"] => json!({"text": USAGE}),
         ["setup", rest @ ..] if parts.on("setup") => setup::command(host, rest.first().copied()),
-        ["cd", ..] | ["chdir", ..] if parts.on("cd") => cd::command(host, &argv[1..]),
+        ["cd", ..] if parts.on("cd") => cd::command(host, &argv[1..]),
         ["undo"] if parts.on("setup") => setup::undo(1),
         ["undo", n] if parts.on("setup") => match n.parse::<usize>() {
             Ok(n) if n > 0 => setup::undo(n),

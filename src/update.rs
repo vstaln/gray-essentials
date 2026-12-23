@@ -500,7 +500,7 @@ pub fn notify(host: &Host) {
     if let Some(v) = ready {
         host.notice(
             &format!("\u{2726} {v} ready"),
-            "/qol update",
+            "/essentials update",
             "home",
             "qol.update",
         );
@@ -781,7 +781,7 @@ fn run_inner(up: &dyn Up) -> Value {
     let answer = match up.ask(&questions, &lines) {
         Ok(a) => a,
         Err(e) => {
-            return json!({"text": format!("/qol update needs an interactive session ({e}). Pending:\n{}", lines.join("\n"))});
+            return json!({"text": format!("/essentials update needs an interactive session ({e}). Pending:\n{}", lines.join("\n"))});
         }
     };
     let yes =

@@ -466,7 +466,7 @@ fn run_setup(host: &Host, tools: Vec<&'static ToolDef>, intro: Option<&str>) -> 
     let mut out = Vec::new();
     if items.iter().all(|i| matches!(i.kind, Kind::Env { .. })) {
         out.push(if tools.is_empty() {
-            "no other agent tools detected (/qol scanned shows where it looked)".to_string()
+            "no other agent tools detected (/essentials scanned shows where it looked)".to_string()
         } else {
             format!("nothing new to import from {}", names.join(", "))
         });
@@ -493,7 +493,7 @@ fn run_setup(host: &Host, tools: Vec<&'static ToolDef>, intro: Option<&str>) -> 
         Ok(p) => p,
         Err(e) => {
             return format!(
-                "/qol setup needs an interactive session ({e}). It would offer:\n{}",
+                "/essentials setup needs an interactive session ({e}). It would offer:\n{}",
                 dry_list(&items)
             );
         }
@@ -506,7 +506,7 @@ fn run_setup(host: &Host, tools: Vec<&'static ToolDef>, intro: Option<&str>) -> 
         }
         let _ = state.save();
         return format!(
-            "skipped — {} won't be suggested again (/qol setup <tool> still works)",
+            "skipped — {} won't be suggested again (/essentials setup <tool> still works)",
             names.join(", ")
         );
     }
@@ -538,7 +538,7 @@ fn run_setup(host: &Host, tools: Vec<&'static ToolDef>, intro: Option<&str>) -> 
             actions,
         });
         out.push(format!(
-            "import #{id} logged in {} · /qol undo reverts it",
+            "import #{id} logged in {} · /essentials undo reverts it",
             paths::tilde(&crate::state::path())
         ));
     }
@@ -592,7 +592,7 @@ pub fn dismiss(q: &str) -> Value {
     state.notified.insert(detect::notice_id(t.id));
     match state.save() {
         Ok(()) => {
-            json!({"text": format!("{} dismissed — no more notices (/qol setup {} still works)", t.name, t.id)})
+            json!({"text": format!("{} dismissed — no more notices (/essentials setup {} still works)", t.name, t.id)})
         }
         Err(e) => json!({"text": format!("qol: {e}")}),
     }

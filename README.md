@@ -22,7 +22,7 @@ into gray core now lives here, on top of the generic host API core exposes.
   `PATH`. It never reads file contents. When it finds a tool it has not
   mentioned before, it shows one home row through `host/notice`. If several
   tools are new, they share one combined row.
-- **`/qol setup [tool]`**: a multi-select checklist, with a preview for each item:
+- **`/essentials setup [tool]`**: a multi-select checklist, with a preview for each item:
   - rules (`CLAUDE.md` / `AGENTS.md`), appended to `~/.gray/AGENTS.md` as a
     marked section; the diff is shown first
   - skills, symlinked into `~/.gray/skills/`
@@ -33,14 +33,22 @@ into gray core now lives here, on top of the generic host API core exposes.
 
   Every write is logged in `~/.gray/qol/state.json`. If you decline (an
   empty selection), the tool is never suggested again.
-- **`/qol undo [n]`**: reverts the last n imports.
-- **`/qol dismiss <tool>`**: stops notices for a tool. `/qol setup <tool>` still works.
-- **`/qol scanned`**: lists every path the detector checked and what it found.
-- **`/qol first-run`**: the welcome screen, then setup for any detected tools,
+- **`/essentials undo [n]`**: reverts the last n imports.
+- **`/essentials dismiss <tool>`**: stops notices for a tool. `/essentials setup <tool>` still works.
+- **`/essentials scanned`**: lists every path the detector checked and what it found.
+- **`/essentials first-run`**: the welcome screen, then setup for any detected tools,
   then a `connect_picker` outcome.
-- **`/cd [path]`** (alias `/chdir`): change gray's working directory and resume
+- **`/cd [path]`**: change gray's working directory and resume
   the same conversation there. Bare `/cd` goes home; a target outside the
   current git worktree asks first.
+- **`/diff [path...]`**: uncommitted changes, staged and unstaged, with new files
+  included, in a pager with one tab per file when they fit. Nothing is sent to the model.
+- **`/fork [title]`**: copies this chat, images included, and switches to the
+  copy. The original stays as it was.
+- **`/worktree [name]`**: makes a git worktree on its own branch under
+  `~/.gray/worktrees/`, copies this chat into it, and copies the command that
+  opens it. `/worktree list` shows them; `/worktree rm <name>` removes one and
+  keeps its branch, and git refuses if it has uncommitted changes.
 - **`/export [md | txt | file]`**: the current session's conversation (every
   message on the active branch, including what came before a compaction) for
   carrying the work into another agent harness. Bare `/export` asks: copy to clipboard or save to a file. `clip` copies markdown
@@ -72,13 +80,13 @@ into gray core now lives here, on top of the generic host API core exposes.
 - **Session cleanup**: sessions idle past the configured period are deleted,
   at most once a day.
 - **Interrupted hint**: a home row when this directory has interrupted
-  sessions, cleared with `/qol sessions dismiss`. Press `i` in the `/qol`
+  sessions, cleared with `/essentials sessions dismiss`. Press `i` in the `/essentials`
   panel to hide it for good (or show it again); the choice is saved and
   running sessions follow it at their next turn.
 - **`/settings` rows** for all of the above (away recap, suggestions, auto
   titles, issue links, session cleanup, auto-continue, notify on finish, break
   reminder) — labels and defaults match what core used to ship.
-- **`/qol update`**: checks `gray update --check`, `gray plugin update --check
+- **`/essentials update`**: checks `gray update --check`, `gray plugin update --check
   all`, provider CLIs (npm / brew / pipx / uv / the tool's own updater) and
   `host/sessions`. It asks once through `host/ask`, then runs provider CLIs →
   `gray plugin update all` → `gray update` → `host/restart {resume}`, and
