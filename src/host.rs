@@ -135,6 +135,15 @@ impl Host {
         ok_bool(self.call("host/session_title", json!({"title": title}), HOST_TTL))
     }
 
+    pub fn new_session(&self, session: &str, text: &str) -> bool {
+        self.call(
+            "host/new_session",
+            json!({"session": session, "text": text}),
+            HOST_TTL,
+        )
+        .is_ok_and(|v| v["ok"] == true)
+    }
+
     pub fn inject(&self, text: &str) -> bool {
         self.call("host/inject", json!({"text": text}), HOST_TTL)
             .map(|v| v.get("ok").and_then(Value::as_bool).unwrap_or(true))

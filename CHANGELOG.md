@@ -6,6 +6,7 @@
 - **Shell commands get a readable title.** `cat shot.png` shows as `Viewed shot.png`, `ls src` as `Listed src`, `rg foo` as `Searched foo`. Anything with several steps still says `Ran`. Turn it off with the `command-titles` part. Needs the gray release after 0.2.63.
 
 ### Changed
+- **After a usage limit resets, work continues in a new chat.** It starts with the same handoff as `/continue`, so the first request no longer resends the whole old conversation. Older gray versions still continue in the same chat.
 - **Skills load only when you ask.** The prompt no longer lists every installed skill or tells the model to load one whenever a task looks similar. One line says how to load a skill by name and how to search by keyword.
 
 ### Removed
