@@ -994,6 +994,7 @@ fn turn(session: &str, running: bool, enabled: &parts::Parts) {
 }
 
 fn sidecar(enabled: Arc<parts::Parts>) {
+    settings::migrate();
     if enabled.on("secrets") {
         secrets::init();
     }
@@ -1067,6 +1068,7 @@ fn main() {
     let disabled = |part: &str| !enabled.on(part);
     match args.first().map(String::as_str) {
         Some("manifest") => {
+            settings::migrate();
             if enabled.on("skills") {
                 skills::publish_completion_cwd();
             }

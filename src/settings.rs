@@ -9,6 +9,18 @@ const LEGACY_NAME: &str = "quality-of-life";
 enum Kind {
     Bool(bool),
     Choice(&'static [&'static str], &'static str),
+    Timer(&'static str, &'static [&'static str], &'static str),
+}
+
+impl Kind {
+    fn choices(&self) -> Option<(&'static [&'static str], &'static str)> {
+        match self {
+            Kind::Bool(_) => None,
+            Kind::Choice(choices, default) | Kind::Timer(_, choices, default) => {
+                Some((choices, default))
+            }
+        }
+    }
 }
 
 struct Row {
@@ -20,14 +32,16 @@ struct Row {
 
 const CLEANUP: &[&str] = &["never", "7 days", "30 days", "90 days", "365 days"];
 const BREAK: &[&str] = &["never", "30 min", "60 min", "90 min", "120 min"];
+const RECAP: &[&str] = &["never", "1 min", "3 min", "5 min", "10 min"];
+const NOTIFY: &[&str] = &["never", "10 sec", "30 sec", "60 sec", "300 sec"];
 const PERMISSION_MODES: &[&str] = &["auto", "full", "read-only"];
 
 const ROWS: &[Row] = &[
     Row {
         key: "away_recap",
-        label: "Recap when you come back after 1+ min",
+        label: "Recap when you come back after",
         short: "Recap on return",
-        kind: Kind::Bool(true),
+        kind: Kind::Timer("min", RECAP, "1 min"),
     },
     Row {
         key: "prompt_suggestions",
@@ -51,7 +65,7 @@ const ROWS: &[Row] = &[
         key: "session_cleanup",
         label: "Delete sessions idle longer than",
         short: "Prune idle sessions",
-        kind: Kind::Choice(CLEANUP, "never"),
+        kind: Kind::Timer("days", CLEANUP, "never"),
     },
     Row {
         key: "auto_continue",
@@ -67,9 +81,9 @@ const ROWS: &[Row] = &[
     },
     Row {
         key: "notify_on_finish",
-        label: "Notify when a turn finishes while you're away",
+        label: "Notify if you're away and a turn took over",
         short: "Notify when done",
-        kind: Kind::Bool(true),
+        kind: Kind::Timer("sec", NOTIFY, "10 sec"),
     },
     Row {
         key: "keep_awake",
@@ -81,7 +95,7 @@ const ROWS: &[Row] = &[
         key: "break_reminder",
         label: "Break reminder after",
         short: "Break reminder",
-        kind: Kind::Choice(BREAK, "never"),
+        kind: Kind::Timer("min", BREAK, "never"),
     },
     Row {
         key: "vim_mode",
@@ -110,6 +124,14 @@ pub fn manifest_rows() -> Value {
                     "type": "choice",
                     "choices": choices,
                     "default": default,
+                }),
+                Kind::Timer(unit, choices, default) => json!({
+                    "key": r.key,
+                    "label": r.label,
+                    "type": "choice",
+                    "choices": choices,
+                    "default": default,
+                    "custom": unit,
                 }),
             })
             .collect(),
@@ -151,7 +173,7 @@ pub fn panel_rows() -> Vec<PanelRow> {
             value: match &r.kind {
                 Kind::Bool(_) if on(r.key) => "\u{2713} on".to_string(),
                 Kind::Bool(_) => "off".to_string(),
-                Kind::Choice(..) => match choice(r.key) {
+                Kind::Choice(..) | Kind::Timer(..) => match choice(r.key) {
                     c if c == "never" => "off".to_string(),
                     c => c,
                 },
@@ -166,7 +188,7 @@ pub fn step(key: &str) -> std::io::Result<()> {
     };
     let next = match &row.kind {
         Kind::Bool(_) => Value::Bool(!on(key)),
-        Kind::Choice(choices, _) => {
+        Kind::Choice(choices, _) | Kind::Timer(_, choices, _) => {
             let cur = choice(key);
             let i = choices.iter().position(|c| *c == cur).map_or(0, |i| i + 1);
             Value::String(choices[i % choices.len()].to_string())
@@ -195,6 +217,10 @@ pub fn set_choice(key: &str, value: &str) -> std::io::Result<()> {
 fn write_value(key: &str, value: Value) -> std::io::Result<()> {
     let mut values = stored_all();
     values.insert(key.to_string(), value);
+    write_all(values)
+}
+
+fn write_all(values: serde_json::Map<String, Value>) -> std::io::Result<()> {
     let text =
         serde_json::to_string_pretty(&Value::Object(values)).map_err(std::io::Error::other)?;
     let path = store_path();
@@ -225,9 +251,32 @@ pub fn choice(key: &str) -> String {
     if let Some(Value::String(s)) = stored(key) {
         return s;
     }
-    match declare(key).map(|r| &r.kind) {
-        Some(Kind::Choice(_, default)) => (*default).to_string(),
-        _ => String::new(),
+    declare(key)
+        .and_then(|r| r.kind.choices())
+        .map(|(_, default)| default.to_string())
+        .unwrap_or_default()
+}
+
+pub fn migrate() {
+    let mut values = stored_all();
+    let before = values.len();
+    let mut off = false;
+    for row in ROWS.iter().filter(|r| matches!(r.kind, Kind::Timer(..))) {
+        match values.get(row.key) {
+            Some(Value::Bool(true)) => {
+                values.remove(row.key);
+            }
+            Some(Value::Bool(false)) => {
+                values.insert(row.key.to_string(), Value::String("never".to_string()));
+                off = true;
+            }
+            _ => {}
+        }
+    }
+    if (off || values.len() != before)
+        && let Err(e) = write_all(values)
+    {
+        eprintln!("essentials: settings were not updated: {e}");
     }
 }
 
@@ -238,6 +287,14 @@ fn leading_number(s: &str) -> Option<u32> {
 
 pub fn cleanup_days() -> Option<u32> {
     leading_number(&choice("session_cleanup"))
+}
+
+pub fn recap_minutes() -> Option<u32> {
+    leading_number(&choice("away_recap"))
+}
+
+pub fn notify_seconds() -> Option<u32> {
+    leading_number(&choice("notify_on_finish"))
 }
 
 pub fn break_minutes() -> Option<u32> {

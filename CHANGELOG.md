@@ -17,6 +17,7 @@
 - **Commands stop suggesting arguments that are not theirs.** Typing `/cd ` or `/cost ` offered the `/essentials` subcommands, such as `undo`, and Enter could fill one in.
 
 ### Changed
+- **Set your own times.** The recap, finish notification, break reminder and session cleanup each show their time in settings, and the desktop app lets you type any number. The terminal's `/settings` steps through presets and keeps a number you typed until you change it. If you had one turned off, it stays off.
 - **`/cd` gives you a command to paste.** It copies the command that reopens this chat in the other folder. Before this it restarted Gray in the folder you were already in.
 - **After a usage limit resets, work continues in a new chat.** It starts with the same handoff as `/continue`, so the first request no longer resends the whole old conversation. Older gray versions still continue in the same chat.
 - **Skills load only when you ask.** The prompt no longer lists every installed skill or tells the model to load one whenever a task looks similar. One line says how to load a skill by name and how to search by keyword.
