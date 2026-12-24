@@ -34,15 +34,16 @@ pub fn thinking_command(argv: &[String]) -> Value {
     match target {
         Some(on) => match write_flag(on) {
             Ok(()) => json!({"text": if on {
-                "thinking visible — run /reload or start a new session to apply"
+                "Thinking will be shown after /reload or in a new session"
             } else {
-                "thinking hidden (visual only) — run /reload or start a new session to apply"
+                "Thinking will be hidden after /reload or in a new session"
             }}),
             Err(e) => json!({"text": format!("thinking setting not saved: {e}")}),
         },
-        None => json!({"text": format!(
-            "thinking is {} — /thinking on|off|toggle",
-            if read_flag().unwrap_or(true) { "shown" } else { "hidden" }
-        )}),
+        None => json!({"text": if read_flag().unwrap_or(true) {
+            "Thinking is shown. Hide it with /thinking off"
+        } else {
+            "Thinking is hidden. Show it with /thinking on"
+        }}),
     }
 }
