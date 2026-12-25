@@ -69,7 +69,7 @@ const ROWS: &[Row] = &[
     },
     Row {
         key: "auto_continue",
-        label: "Continue in a new chat after usage limit resets",
+        label: "Continue after a usage limit",
         short: "Continue after limit",
         kind: Kind::Bool(true),
     },

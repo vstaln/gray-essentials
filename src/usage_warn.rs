@@ -47,6 +47,17 @@ pub fn turn_end(host: &Host, params: &Value) {
     }
 }
 
+pub fn any_free(provider_id: &str) -> Option<bool> {
+    let argv = cli_argv(provider_id.split(':').next()?)?;
+    let list = run_json(&argv, &["account", "list", "--json"], LIST_TIMEOUT).ok()?;
+    let accounts = list["accounts"].as_array().filter(|a| !a.is_empty())?;
+    Some(
+        accounts
+            .iter()
+            .any(|a| a["cooling"] != true && a["health"]["state"] != "signed_out"),
+    )
+}
+
 fn warnings(provider_id: &str) -> Vec<String> {
     let plugin = provider_id.split(':').next().unwrap_or_default();
     let Some(argv) = cli_argv(plugin) else {
