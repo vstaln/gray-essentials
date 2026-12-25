@@ -31,6 +31,10 @@ pub fn command(params: &Value) -> Value {
     let raw = params.get("raw").and_then(Value::as_str).unwrap_or("");
     let (source, extra) = split_source(&root, raw);
 
+    let stays = params["same_chat"] == true
+        && valid_id(current)
+        && source.as_deref().is_none_or(|id| id == current)
+        && has_real_turns(&root, current);
     let text = match source {
         Some(id) => build(&root, &id),
         None if valid_id(current) && has_real_turns(&root, current) => build(&root, current),
@@ -44,7 +48,8 @@ pub fn command(params: &Value) -> Value {
                 Some(extra) => format!("{text}\n\n{extra}"),
                 None => text,
             };
-            json!({"slash": format!("/new {text}")})
+            let new = if stays { "/new --here" } else { "/new" };
+            json!({"slash": format!("{new} {text}")})
         }
         None => json!({"text": "nothing to continue"}),
     }

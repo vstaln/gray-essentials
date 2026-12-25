@@ -151,7 +151,7 @@ const PARTS: &[parts::Part] = &[
     parts::Part {
         name: "continue",
         default: true,
-        description: "hand a chat off to a fresh session with /continue",
+        description: "carry on from a short note instead of the whole chat with /continue",
     },
     parts::Part {
         name: "copy",
@@ -286,7 +286,7 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "continue",
         "/continue",
-        "continue a chat in a fresh session",
+        "carry on from a short note instead of the whole chat",
     ),
     (
         "export",
