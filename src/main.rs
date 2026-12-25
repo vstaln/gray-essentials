@@ -72,6 +72,8 @@ const USAGE: &str = "/essentials               sessions, features, detected tool
 /skills [name|verb]   list, run, search, install and toggle agent skills\n\
 /cd [path]            reopen this chat in another folder";
 
+const CHECK_WORK: &str = "Before you finish, check the result against every requirement stated, and make scripted edits fail when they match nothing.";
+
 const PARTS: &[parts::Part] = &[
     parts::Part {
         name: "quality-of-life",
@@ -142,6 +144,11 @@ const PARTS: &[parts::Part] = &[
         name: "chats",
         default: true,
         description: "list open chats by whether they need you",
+    },
+    parts::Part {
+        name: "check-work",
+        default: true,
+        description: "ask the model to check its work before it finishes",
     },
     parts::Part {
         name: "command-titles",
@@ -515,7 +522,7 @@ fn manifest(parts: &parts::Parts) -> Value {
     if parts.on("secrets") || parts.on("guard") {
         hooks.push("tool/after");
     }
-    if parts.on("skills") || parts.on("secrets") {
+    if parts.on("skills") || parts.on("secrets") || parts.on("check-work") {
         hooks.push("prompt/context");
     }
     let mut capabilities: Vec<&str> = Vec::new();
@@ -950,6 +957,9 @@ fn handle(
         }
         "prompt/context" => {
             let mut texts = Vec::new();
+            if enabled.on("check-work") {
+                texts.push(CHECK_WORK.to_string());
+            }
             if enabled.on("secrets") {
                 let guidance = secrets::prompt_context();
                 if !guidance.is_empty() {
