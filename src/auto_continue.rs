@@ -8,8 +8,7 @@ use crate::host::Host;
 use crate::settings;
 use crate::usage_warn;
 
-const CONTINUE_AFTER_LIMIT: &str =
-    "Your usage limit has reset. Continue the task where you left off.";
+const CONTINUE_AFTER_LIMIT: &str = "You can continue now. Pick up the task where you left off.";
 const CONTINUE_GRACE: u64 = 30;
 const ACCOUNT_CHECK_EVERY: u64 = 15;
 const EARLY_GAP: u64 = 10 * 60;

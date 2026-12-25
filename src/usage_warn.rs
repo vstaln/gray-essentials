@@ -51,11 +51,11 @@ pub fn any_free(provider_id: &str) -> Option<bool> {
     let argv = cli_argv(provider_id.split(':').next()?)?;
     let list = run_json(&argv, &["account", "list", "--json"], LIST_TIMEOUT).ok()?;
     let accounts = list["accounts"].as_array().filter(|a| !a.is_empty())?;
-    Some(
-        accounts
-            .iter()
-            .any(|a| a["cooling"] != true && a["health"]["state"] != "signed_out"),
-    )
+    Some(accounts.iter().any(|a| {
+        a["cooling"] != true
+            && a["cooldowns"].as_object().is_none_or(|c| c.is_empty())
+            && a["health"]["state"] != "signed_out"
+    }))
 }
 
 fn warnings(provider_id: &str) -> Vec<String> {
