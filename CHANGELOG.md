@@ -5,6 +5,9 @@
 ## [0.7.0] - 2026-12-26
 
 ### Added
+- **"Be ambitious about the outcome, conservative about complexity." now comes from here, not from Gray's own prompt.** It is sent only when essentials is installed with `--global`. Turn it off with `gray plugin disable essentials/ambition`.
+- **The model is told where to read how Gray can be changed.** Ask for a color, a layout or a hidden button and it reads `gray --dump-customization` first, which needs a Gray that has that option. Turn it off with `gray plugin disable essentials/customize`.
+- **One sentence asks the model to check its work before it finishes.** It is sent only when essentials is installed with `--global`, and you can turn it off with `gray plugin disable essentials/check-work`.
 - **Type `@` to pick a file or folder.** The list filters as you type and skips whatever `.gitignore` skips. Enter or Tab puts the path in your message, and an image, PDF, video or audio file is attached instead. Turn it off with the `mention` part. Needs gray 0.3.0 or later.
 - **Shell commands get a readable title.** `cat shot.png` shows as `Viewed shot.png`, `ls src` as `Listed src`, `rg foo` as `Searched foo`. Anything with several steps still says `Ran`. Turn it off with the `command-titles` part. Needs gray 0.3.0 or later.
 

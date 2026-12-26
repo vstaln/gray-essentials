@@ -74,6 +74,10 @@ const USAGE: &str = "/essentials               sessions, features, detected tool
 /skills [name|verb]   list, run, search, install and toggle agent skills\n\
 /cd [path]            reopen this chat in another folder";
 
+const AMBITION: &str = "Be ambitious about the outcome, conservative about complexity.";
+const CUSTOMIZE: &str = "The user can change how Gray itself looks and behaves: its colors, layout, which parts of the window are shown, shortcuts, prompt and plugins. When they ask for that, run `gray --dump-customization` and edit the files it names.";
+const CHECK_WORK: &str = "Before you finish, check the result against every requirement stated, and make scripted edits fail when they match nothing.";
+
 const PARTS: &[parts::Part] = &[
     parts::Part {
         name: "quality-of-life",
@@ -144,6 +148,21 @@ const PARTS: &[parts::Part] = &[
         name: "chats",
         default: true,
         description: "list open chats by whether they need you",
+    },
+    parts::Part {
+        name: "ambition",
+        default: true,
+        description: "ask the model to aim high and keep things simple",
+    },
+    parts::Part {
+        name: "customize",
+        default: true,
+        description: "tell the model where to read how Gray can be changed",
+    },
+    parts::Part {
+        name: "check-work",
+        default: true,
+        description: "ask the model to check its work before it finishes",
     },
     parts::Part {
         name: "command-titles",
@@ -517,7 +536,10 @@ fn manifest(parts: &parts::Parts) -> Value {
     if parts.on("secrets") || parts.on("guard") {
         hooks.push("tool/after");
     }
-    if parts.on("skills") || parts.on("secrets") {
+    if ["skills", "secrets", "ambition", "customize", "check-work"]
+        .iter()
+        .any(|part| parts.on(part))
+    {
         hooks.push("prompt/context");
     }
     let mut capabilities: Vec<&str> = Vec::new();
@@ -952,6 +974,15 @@ fn handle(
         }
         "prompt/context" => {
             let mut texts = Vec::new();
+            for (part, text) in [
+                ("ambition", AMBITION),
+                ("customize", CUSTOMIZE),
+                ("check-work", CHECK_WORK),
+            ] {
+                if enabled.on(part) {
+                    texts.push(text.to_string());
+                }
+            }
             if enabled.on("secrets") {
                 let guidance = secrets::prompt_context();
                 if !guidance.is_empty() {
