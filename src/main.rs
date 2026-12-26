@@ -19,6 +19,7 @@ mod mention;
 mod notify;
 mod panel;
 mod paths;
+#[allow(dead_code)]
 mod permissions;
 mod prompt;
 mod recap;
@@ -32,6 +33,7 @@ mod state;
 mod status_command;
 mod suggest;
 mod templates;
+#[allow(dead_code)]
 mod themes;
 mod thinking;
 mod title;
