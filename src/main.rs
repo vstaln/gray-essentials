@@ -1005,6 +1005,7 @@ fn sidecar(enabled: Arc<parts::Parts>) {
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
+        workers.retain(|w| !w.is_finished());
         let Ok(v) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
