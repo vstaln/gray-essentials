@@ -27,6 +27,7 @@
 
 ### Removed
 - **`/chdir`, `/perms` and `/access` are gone.** Use `/cd` and `/permissions`.
+- **`/repguard` and the repeat-call warning are gone.** Repeating a tool call is often deliberate, and the warning stayed in every later request.
 - **The `request_user_input` tool and the questions part are gone.** Models no longer get a tool for asking you questions or a prompt nudge to use one. Approval prompts, `/cd`, updates, export and secret requests still ask you directly.
 
 ## [0.6.4] - 2026-12-17
