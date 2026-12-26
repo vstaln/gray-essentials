@@ -13,6 +13,7 @@ const SYNTHETIC_USER_PREFIXES: &[&str] = &[
     "[Context update]",
     "[Background task notification]",
     "Your usage limit has reset.",
+    "You can continue now. Pick up",
     "<system-reminder>",
     "Subagent finished",
     "[Harness note]",

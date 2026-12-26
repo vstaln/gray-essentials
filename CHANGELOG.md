@@ -22,6 +22,7 @@
 - **Commands stop suggesting arguments that are not theirs.** Typing `/cd ` or `/cost ` offered the `/essentials` subcommands, such as `undo`, and Enter could fill one in.
 
 ### Changed
+- **A chat stopped by a usage limit continues as soon as any account is free.** Before, it slept until the first account's reset time, even after you picked another account.
 - **`/continue` stays in the same chat.** It clears what the model is sent and starts again from the short note, instead of opening another chat. Continuing a different chat by id, and older gray versions, still open a new one.
 - **Set your own times.** The recap, finish notification, break reminder and session cleanup each show their time in settings, and the desktop app lets you type any number. The terminal's `/settings` steps through presets and keeps a number you typed until you change it. If you had one turned off, it stays off.
 - **`/cd` gives you a command to paste.** It copies the command that reopens this chat in the other folder. Before this it restarted Gray in the folder you were already in.
