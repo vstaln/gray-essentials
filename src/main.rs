@@ -925,18 +925,9 @@ fn tool_before(
 }
 
 fn merge_after(mut base: Value, next: Value) -> Value {
-    let Some(add) = next.get("content").and_then(Value::as_str) else {
-        return base;
-    };
-    if add.is_empty() {
-        return base;
+    if let (Some(base), Value::Object(next)) = (base.as_object_mut(), next) {
+        base.extend(next);
     }
-    let joined = format!(
-        "{}{}",
-        base.get("content").and_then(Value::as_str).unwrap_or(""),
-        add
-    );
-    base["content"] = json!(joined);
     base
 }
 
@@ -965,10 +956,11 @@ fn handle(
         "tool/after" => {
             let mut result = json!({});
             if enabled.on("guard") {
-                result = merge_after(result, guard::tool_after(params));
+                result = guard::tool_after(params);
             }
             if enabled.on("secrets") {
-                result = merge_after(result, secrets::tool_after(params));
+                let seen = merge_after(params.clone(), result.clone());
+                result = merge_after(result, secrets::tool_after(&seen));
             }
             json!({"id": id, "result": result})
         }
@@ -1038,6 +1030,7 @@ fn sidecar(enabled: Arc<parts::Parts>) {
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
+        workers.retain(|w| !w.is_finished());
         let Ok(v) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
