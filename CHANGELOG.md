@@ -2,9 +2,14 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-26
+
 ### Added
+- **"Be ambitious about the outcome, conservative about complexity." now comes from here, not from Gray's own prompt.** It is sent only when essentials is installed with `--global`. Turn it off with `gray plugin disable essentials/ambition`.
+- **The model is told where to read how Gray can be changed.** Ask for a color, a layout or a hidden button and it reads `gray --dump-customization` first, which needs a Gray that has that option. Turn it off with `gray plugin disable essentials/customize`.
+- **One sentence asks the model to check its work before it finishes.** It is sent only when essentials is installed with `--global`, and you can turn it off with `gray plugin disable essentials/check-work`.
 - **Type `@` to pick a file or folder.** The list filters as you type and skips whatever `.gitignore` skips. Enter or Tab puts the path in your message, and an image, PDF, video or audio file is attached instead. Turn it off with the `mention` part. Needs gray 0.3.0 or later.
-- **Shell commands get a readable title.** `cat shot.png` shows as `Viewed shot.png`, `ls src` as `Listed src`, `rg foo` as `Searched foo`. Anything with several steps still says `Ran`. Turn it off with the `command-titles` part. Needs the gray release after 0.2.63.
+- **Shell commands get a readable title.** `cat shot.png` shows as `Viewed shot.png`, `ls src` as `Listed src`, `rg foo` as `Searched foo`. Anything with several steps still says `Ran`. Turn it off with the `command-titles` part. Needs gray 0.3.0 or later.
 
 - **See your changes with `/diff`.** It shows staged and unstaged edits plus new files, without using a model turn. Add a path to narrow it.
 - **Branch a chat with `/fork`.** You move to a copy and the original stays as it was.
@@ -17,12 +22,16 @@
 - **Commands stop suggesting arguments that are not theirs.** Typing `/cd ` or `/cost ` offered the `/essentials` subcommands, such as `undo`, and Enter could fill one in.
 
 ### Changed
+- **A chat stopped by a usage limit continues as soon as any account is free.** Before, it slept until the first account's reset time, even after you picked another account.
+- **`/continue` stays in the same chat.** It clears what the model is sent and starts again from the short note, instead of opening another chat. Continuing a different chat by id, and older gray versions, still open a new one.
+- **Set your own times.** The recap, finish notification, break reminder and session cleanup each show their time in settings, and the desktop app lets you type any number. The terminal's `/settings` steps through presets and keeps a number you typed until you change it. If you had one turned off, it stays off.
 - **`/cd` gives you a command to paste.** It copies the command that reopens this chat in the other folder. Before this it restarted Gray in the folder you were already in.
 - **After a usage limit resets, work continues in a new chat.** It starts with the same handoff as `/continue`, so the first request no longer resends the whole old conversation. Older gray versions still continue in the same chat.
 - **Skills load only when you ask.** The prompt no longer lists every installed skill or tells the model to load one whenever a task looks similar. One line says how to load a skill by name and how to search by keyword.
 
 ### Removed
 - **`/chdir`, `/perms` and `/access` are gone.** Use `/cd` and `/permissions`.
+- **`/repguard` and the repeat-call warning are gone.** Repeating a tool call is often deliberate, and the warning stayed in every later request.
 - **The `request_user_input` tool and the questions part are gone.** Models no longer get a tool for asking you questions or a prompt nudge to use one. Approval prompts, `/cd`, updates, export and secret requests still ask you directly.
 
 ## [0.6.4] - 2026-12-17

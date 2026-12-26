@@ -19,6 +19,7 @@ mod mention;
 mod notify;
 mod panel;
 mod paths;
+#[allow(dead_code)]
 mod permissions;
 mod prompt;
 mod recap;
@@ -32,6 +33,7 @@ mod state;
 mod status_command;
 mod suggest;
 mod templates;
+#[allow(dead_code)]
 mod themes;
 mod thinking;
 mod title;
@@ -71,6 +73,10 @@ const USAGE: &str = "/essentials               sessions, features, detected tool
 /secrets              list secret names, lifetimes and last use (never values)\n\
 /skills [name|verb]   list, run, search, install and toggle agent skills\n\
 /cd [path]            reopen this chat in another folder";
+
+const AMBITION: &str = "Be ambitious about the outcome, conservative about complexity.";
+const CUSTOMIZE: &str = "The user can change how Gray itself looks and behaves: its colors, layout, which parts of the window are shown, shortcuts, prompt and plugins. When they ask for that, run `gray --dump-customization` and edit the files it names.";
+const CHECK_WORK: &str = "Before you finish, check the result against every requirement stated, and make scripted edits fail when they match nothing.";
 
 const PARTS: &[parts::Part] = &[
     parts::Part {
@@ -144,6 +150,21 @@ const PARTS: &[parts::Part] = &[
         description: "list open chats by whether they need you",
     },
     parts::Part {
+        name: "ambition",
+        default: true,
+        description: "ask the model to aim high and keep things simple",
+    },
+    parts::Part {
+        name: "customize",
+        default: true,
+        description: "tell the model where to read how Gray can be changed",
+    },
+    parts::Part {
+        name: "check-work",
+        default: true,
+        description: "ask the model to check its work before it finishes",
+    },
+    parts::Part {
         name: "command-titles",
         default: true,
         description: "title simple shell commands Viewed, Read, Listed or Searched",
@@ -151,7 +172,7 @@ const PARTS: &[parts::Part] = &[
     parts::Part {
         name: "continue",
         default: true,
-        description: "hand a chat off to a fresh session with /continue",
+        description: "carry on from a short note instead of the whole chat with /continue",
     },
     parts::Part {
         name: "copy",
@@ -286,7 +307,7 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "continue",
         "/continue",
-        "continue a chat in a fresh session",
+        "carry on from a short note instead of the whole chat",
     ),
     (
         "export",
@@ -515,7 +536,10 @@ fn manifest(parts: &parts::Parts) -> Value {
     if parts.on("secrets") || parts.on("guard") {
         hooks.push("tool/after");
     }
-    if parts.on("skills") || parts.on("secrets") {
+    if ["skills", "secrets", "ambition", "customize", "check-work"]
+        .iter()
+        .any(|part| parts.on(part))
+    {
         hooks.push("prompt/context");
     }
     let mut capabilities: Vec<&str> = Vec::new();
@@ -901,18 +925,9 @@ fn tool_before(
 }
 
 fn merge_after(mut base: Value, next: Value) -> Value {
-    let Some(add) = next.get("content").and_then(Value::as_str) else {
-        return base;
-    };
-    if add.is_empty() {
-        return base;
+    if let (Some(base), Value::Object(next)) = (base.as_object_mut(), next) {
+        base.extend(next);
     }
-    let joined = format!(
-        "{}{}",
-        base.get("content").and_then(Value::as_str).unwrap_or(""),
-        add
-    );
-    base["content"] = json!(joined);
     base
 }
 
@@ -941,15 +956,25 @@ fn handle(
         "tool/after" => {
             let mut result = json!({});
             if enabled.on("guard") {
-                result = merge_after(result, guard::tool_after(params));
+                result = guard::tool_after(params);
             }
             if enabled.on("secrets") {
-                result = merge_after(result, secrets::tool_after(params));
+                let seen = merge_after(params.clone(), result.clone());
+                result = merge_after(result, secrets::tool_after(&seen));
             }
             json!({"id": id, "result": result})
         }
         "prompt/context" => {
             let mut texts = Vec::new();
+            for (part, text) in [
+                ("ambition", AMBITION),
+                ("customize", CUSTOMIZE),
+                ("check-work", CHECK_WORK),
+            ] {
+                if enabled.on(part) {
+                    texts.push(text.to_string());
+                }
+            }
             if enabled.on("secrets") {
                 let guidance = secrets::prompt_context();
                 if !guidance.is_empty() {
@@ -994,6 +1019,7 @@ fn turn(session: &str, running: bool, enabled: &parts::Parts) {
 }
 
 fn sidecar(enabled: Arc<parts::Parts>) {
+    settings::migrate();
     if enabled.on("secrets") {
         secrets::init();
     }
@@ -1004,6 +1030,7 @@ fn sidecar(enabled: Arc<parts::Parts>) {
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
+        workers.retain(|w| !w.is_finished());
         let Ok(v) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
@@ -1067,6 +1094,7 @@ fn main() {
     let disabled = |part: &str| !enabled.on(part);
     match args.first().map(String::as_str) {
         Some("manifest") => {
+            settings::migrate();
             if enabled.on("skills") {
                 skills::publish_completion_cwd();
             }

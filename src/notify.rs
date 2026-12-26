@@ -8,7 +8,6 @@ use crate::prompt;
 use crate::settings;
 
 const STREAK_IDLE_RESET: Duration = Duration::from_secs(15 * 60);
-const NOTIFY_MIN_TURN: Duration = Duration::from_secs(10);
 const MESSAGE_MAX_CHARS: usize = 100;
 
 struct Streak {
@@ -30,7 +29,10 @@ pub fn turn_end(host: &Host, params: &Value) {
     let failed = params.get("error").is_some_and(|e| !e.is_null());
     let took = Duration::from_millis(params.get("took_ms").and_then(Value::as_u64).unwrap_or(0));
     break_reminder(host, took);
-    if !settings::on("notify_on_finish") || focused(params) || took < NOTIFY_MIN_TURN {
+    let Some(seconds) = settings::notify_seconds() else {
+        return;
+    };
+    if focused(params) || took < Duration::from_secs(seconds.into()) {
         return;
     }
     let body = turn_message(host, failed);

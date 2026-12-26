@@ -13,6 +13,7 @@ const SYNTHETIC_USER_PREFIXES: &[&str] = &[
     "[Context update]",
     "[Background task notification]",
     "Your usage limit has reset.",
+    "You can continue now. Pick up",
     "<system-reminder>",
     "Subagent finished",
     "[Harness note]",
@@ -31,6 +32,10 @@ pub fn command(params: &Value) -> Value {
     let raw = params.get("raw").and_then(Value::as_str).unwrap_or("");
     let (source, extra) = split_source(&root, raw);
 
+    let stays = params["same_chat"] == true
+        && valid_id(current)
+        && source.as_deref().is_none_or(|id| id == current)
+        && has_real_turns(&root, current);
     let text = match source {
         Some(id) => build(&root, &id),
         None if valid_id(current) && has_real_turns(&root, current) => build(&root, current),
@@ -44,7 +49,8 @@ pub fn command(params: &Value) -> Value {
                 Some(extra) => format!("{text}\n\n{extra}"),
                 None => text,
             };
-            json!({"slash": format!("/new {text}")})
+            let new = if stays { "/new --here" } else { "/new" };
+            json!({"slash": format!("{new} {text}")})
         }
         None => json!({"text": "nothing to continue"}),
     }
@@ -162,7 +168,7 @@ fn latest_here(root: &Path, cwd: &Path, skip: &str) -> Option<String> {
         })
         .filter(|(_, id)| id != skip && valid_id(id))
         .collect();
-    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files.sort_by_key(|a| std::cmp::Reverse(a.0));
     files.into_iter().find_map(|(_, id)| {
         let stored = header_cwd(&session_file(root, &id))?;
         if canonical(&stored) != here && stored != here {
