@@ -127,7 +127,7 @@ const PARTS: &[parts::Part] = &[
     parts::Part {
         name: "cd",
         default: true,
-        description: "reopen this chat in another folder",
+        description: "move this chat to another folder",
     },
     parts::Part {
         name: "diff",
@@ -321,7 +321,7 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "/thinking",
         "hide or show reasoning text in the transcript",
     ),
-    ("cd", "/cd", "reopen this chat in another folder"),
+    ("cd", "/cd", "move this chat to another folder"),
     (
         "diff",
         "/diff",
@@ -746,7 +746,7 @@ fn command_run(
         };
     }
     if name == "/cd" && parts.on("cd") {
-        return cd::command(params, &session_cwd(params), &argv);
+        return cd::command(host, params, &session_cwd(params), &argv);
     }
     let session = params["session"]["id"].as_str().unwrap_or("").to_string();
     let words: Vec<&str> = argv.iter().map(String::as_str).collect();
@@ -787,7 +787,7 @@ fn command_run(
         ["--pick", .., pick] => panel::pick(host, params, &session, pick),
         ["help"] => json!({"text": USAGE}),
         ["setup", rest @ ..] if parts.on("setup") => setup::command(host, rest.first().copied()),
-        ["cd", ..] if parts.on("cd") => cd::command(params, &session_cwd(params), &argv[1..]),
+        ["cd", ..] if parts.on("cd") => cd::command(host, params, &session_cwd(params), &argv[1..]),
         ["undo"] if parts.on("setup") => setup::undo(1),
         ["undo", n] if parts.on("setup") => match n.parse::<usize>() {
             Ok(n) if n > 0 => setup::undo(n),

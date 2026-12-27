@@ -1,8 +1,6 @@
 # Changelog
 
-## [Unreleased]
-
-## [0.7.0] - 2026-12-26
+## [0.7.0] - 2026-12-27
 
 ### Added
 - **"Be ambitious about the outcome, conservative about complexity." now comes from here, not from Gray's own prompt.** It is sent only when essentials is installed with `--global`. Turn it off with `gray plugin disable essentials/ambition`.
@@ -22,6 +20,7 @@
 - **Commands stop suggesting arguments that are not theirs.** Typing `/cd ` or `/cost ` offered the `/essentials` subcommands, such as `undo`, and Enter could fill one in.
 
 ### Changed
+- **`/cd` moves the chat itself.** Gray restarts in the new folder with the chat open, and the chat is listed there from then on. It needs gray 0.3.0; older versions still copy a command to paste.
 - **A chat stopped by a usage limit continues as soon as any account is free.** Before, it slept until the first account's reset time, even after you picked another account.
 - **`/continue` stays in the same chat.** It clears what the model is sent and starts again from the short note, instead of opening another chat. Continuing a different chat by id, and older gray versions, still open a new one.
 - **Set your own times.** The recap, finish notification, break reminder and session cleanup each show their time in settings, and the desktop app lets you type any number. The terminal's `/settings` steps through presets and keeps a number you typed until you change it. If you had one turned off, it stays off.
