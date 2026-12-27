@@ -221,7 +221,7 @@ pub fn tool_before(host: &Host, gate: &ApprovalGate, params: &Value) -> Value {
         return confirm_risky(host, name, &args, &matched);
     }
     static HEADLESS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *HEADLESS.get_or_init(host_is_headless) {
+    if HOST.load(Ordering::Relaxed) == HOST_HEADLESS || *HEADLESS.get_or_init(host_is_headless) {
         return json!({"decision": "allow"});
     }
     let Some(ttl) = ask_ttl(host) else {
