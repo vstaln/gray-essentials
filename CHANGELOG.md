@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- **`/cd` moves the chat itself.** Gray restarts in the new folder with the chat open, and the chat is listed there from then on. It needs gray 0.3.0; older versions still copy a command to paste.
+
 ## [0.7.0] - 2026-12-26
 
 ### Added

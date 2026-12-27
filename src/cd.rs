@@ -2,9 +2,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use crate::host::{HOST_TTL, Host};
 use crate::{copy, handoff, paths, worktree};
 
-pub fn command(params: &Value, cwd: &Path, args: &[String]) -> Value {
+pub fn command(host: &Host, params: &Value, cwd: &Path, args: &[String]) -> Value {
     let target = args.join(" ");
     let target = absolute(cwd, target.trim());
     let dir = match std::fs::canonicalize(&target) {
@@ -15,7 +16,14 @@ pub fn command(params: &Value, cwd: &Path, args: &[String]) -> Value {
         return json!({"text": format!("already in {}", paths::tilde(&dir))});
     }
     let id = params["session"]["id"].as_str().unwrap_or("");
-    let resume = if handoff::has_turns(id) {
+    let talked = handoff::has_turns(id);
+    if std::env::var_os("GRAY_BIN").is_some() {
+        let ask = json!({"resume": talked, "cwd": dir});
+        if host.call("host/restart", ask, HOST_TTL).is_ok() {
+            return json!({});
+        }
+    }
+    let resume = if talked {
         format!(" -r {id}")
     } else {
         String::new()

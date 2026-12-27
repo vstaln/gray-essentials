@@ -38,8 +38,8 @@ into gray core now lives here, on top of the generic host API core exposes.
 - **`/essentials scanned`**: lists every path the detector checked and what it found.
 - **`/essentials first-run`**: the welcome screen, then setup for any detected tools,
   then a `connect_picker` outcome.
-- **`/cd [path]`**: copies the command that reopens this chat in another
-  folder. Quit Gray and paste it. Bare `/cd` means your home folder.
+- **`/cd [path]`**: moves this chat to another folder. Gray restarts there
+  with the chat open. Older versions of Gray copy a command to paste instead. Bare `/cd` means your home folder.
 - **`/diff [path...]`**: uncommitted changes, staged and unstaged, with new files
   included, in a pager with one tab per file when they fit. Nothing is sent to the model.
 - **`/fork [title]`**: copies this chat, images included, and switches to the
