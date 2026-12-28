@@ -6,6 +6,11 @@ use serde_json::{Value, json};
 
 const REQUEST_CHARS: usize = 400;
 const REPLY_CHARS: usize = 1_200;
+const EARLIER_REQUESTS: usize = 3;
+const EARLIER_CHARS: usize = 200;
+const STEPS: usize = 8;
+const STEP_CHARS: usize = 160;
+const RECALL: &str = "\n\nEarlier turns: `kit recall --id ";
 const TITLE_CHARS: usize = 60;
 const MAX_TITLE_CHARS: usize = 80;
 
@@ -282,48 +287,118 @@ fn build(root: &Path, id: &str) -> Option<String> {
     };
     let active = &entries[start..];
     let first_user = active.iter().find_map(real_user_text);
-    let last_user = active
+    let mut requests: Vec<(usize, String)> = active
         .iter()
-        .rev()
-        .find_map(|e| Some((e["entry_id"].as_u64(), real_user_text(e)?)));
-    let last_reply = active.iter().rev().find_map(|e| {
+        .enumerate()
+        .filter_map(|(at, e)| Some((at, request(&real_user_text(e)?))))
+        .collect();
+    let last_user = requests.pop();
+    let last_reply = active.iter().enumerate().rev().find_map(|(at, e)| {
         if e["message"]["role"] != "assistant" {
             return None;
         }
         let text = text_content(&e["message"]).trim().to_string();
-        (!text.is_empty()).then_some(text)
+        (!text.is_empty()).then_some((at, text))
     });
+    let asked_at = last_user.as_ref().map(|(at, _)| *at);
+    let replied_at = last_reply.as_ref().map(|(at, _)| *at);
+    let since = asked_at.max(replied_at).unwrap_or(0);
+    let steps: Vec<String> = active[since..].iter().flat_map(steps_in).collect();
 
-    let title = read_title(root, id).or_else(|| {
-        let first = first_user.as_deref()?;
-        Some(short_title(
-            carried_request(first).as_deref().unwrap_or(first),
-        ))
-    });
+    let title =
+        read_title(root, id).or_else(|| Some(short_title(&request(first_user.as_deref()?))));
     let mut out = match &title {
         Some(t) => format!("Continue from the \"{t}\" chat ({id})."),
         None => format!("Continue from chat {id}."),
     };
     let mut quoted_something = false;
     if let Some((_, text)) = &last_user {
-        let carried = carried_request(text);
-        let (head, cut) = head_slice(carried.as_deref().unwrap_or(text), REQUEST_CHARS);
+        let (head, cut) = head_slice(text, REQUEST_CHARS);
         out.push_str("\n\nLast request:\n");
         out.push_str(&quoted(&head, false, cut));
         quoted_something = true;
     }
-    if let Some(text) = last_reply {
+    if !requests.is_empty() {
+        let earlier: Vec<String> = requests[requests.len().saturating_sub(EARLIER_REQUESTS)..]
+            .iter()
+            .map(|(_, text)| format!("- {}", one_line(text, EARLIER_CHARS)))
+            .collect();
+        out.push_str("\n\nRequests before that, oldest first:\n");
+        out.push_str(&quoted(&earlier.join("\n"), false, false));
+    }
+    if let Some((at, text)) = last_reply {
         let (tail, cut) = tail_slice(&text, REPLY_CHARS);
-        out.push_str("\n\nWhere it left off (end of the last reply):\n");
+        out.push_str(if Some(at) < asked_at {
+            "\n\nThe last reply came before that request. It ended:\n"
+        } else {
+            "\n\nWhere it left off (end of the last reply):\n"
+        });
         out.push_str(&quoted(&tail, cut, false));
         quoted_something = true;
     }
-    if let Some((Some(entry_id), _)) = last_user {
+    if !steps.is_empty() {
+        let shown = &steps[steps.len().saturating_sub(STEPS)..];
         out.push_str(&format!(
-            "\n\nEarlier turns: `kit recall --id {id}:{entry_id} --around 5` (raise --around for more)."
+            "\n\nAfter that it took {} more steps without another reply. The last {}:\n",
+            steps.len(),
+            shown.len()
+        ));
+        out.push_str(&quoted(&shown.join("\n"), false, false));
+        quoted_something = true;
+    }
+    if let Some(entry_id) = asked_at.and_then(|at| active[at]["entry_id"].as_u64()) {
+        out.push_str(&format!(
+            "{RECALL}{id}:{entry_id} --around 5` (raise --around for more). Every step with its output: `{}`.",
+            session_file(root, id).display()
         ));
     }
     quoted_something.then_some(out)
+}
+
+fn request(text: &str) -> String {
+    let (typed, prompt) = text
+        .split_once("\n<command-prompt>\n")
+        .unwrap_or((text, text));
+    let prompt = prompt
+        .trim_end()
+        .strip_suffix("</command-prompt>")
+        .unwrap_or(prompt);
+    if !prompt.starts_with("Continue from ") {
+        return typed.to_string();
+    }
+    let added = prompt
+        .split_once(RECALL)
+        .and_then(|(_, rest)| rest.split_once("\n\n"))
+        .map(|(_, words)| words.trim())
+        .filter(|words| !words.is_empty());
+    added
+        .map(str::to_string)
+        .or_else(|| carried_request(prompt))
+        .unwrap_or_else(|| typed.to_string())
+}
+
+fn steps_in(entry: &Value) -> Vec<String> {
+    entry["message"]["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|block| block["type"] == "tool_use")
+        .map(|block| {
+            let args = &block["args"];
+            let detail = ["command", "path", "query", "url"]
+                .iter()
+                .find_map(|key| args[*key].as_str())
+                .unwrap_or("");
+            let name = block["name"].as_str().unwrap_or("tool");
+            format!("- {name}: {}", one_line(detail, STEP_CHARS))
+        })
+        .collect()
+}
+
+fn one_line(text: &str, max: usize) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (head, cut) = head_slice(&flat, max);
+    if cut { format!("{head}…") } else { head }
 }
 
 fn carried_request(text: &str) -> Option<String> {
