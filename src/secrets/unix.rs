@@ -439,7 +439,10 @@ fn heredoc_at(command: &str, i: usize) -> Option<(Heredoc, usize)> {
     ))
 }
 
-fn substitute(command: &str, spots: &[(usize, usize, String)]) -> (String, bool) {
+fn substitute(
+    command: &str,
+    spots: &[(usize, usize, String)],
+) -> (String, Vec<String>, Vec<String>) {
     #[derive(Clone, Copy, PartialEq)]
     enum Q {
         None,
@@ -449,7 +452,8 @@ fn substitute(command: &str, spots: &[(usize, usize, String)]) -> (String, bool)
     let mut out = String::with_capacity(command.len() + 32);
     let mut q = Q::None;
     let mut escaped = false;
-    let mut blocked = false;
+    let mut literal: Vec<String> = Vec::new();
+    let mut used: Vec<String> = Vec::new();
     let mut next = spots.iter().peekable();
     let mut pending: std::collections::VecDeque<Heredoc> = std::collections::VecDeque::new();
     let mut body: Option<Heredoc> = None;
@@ -460,14 +464,18 @@ fn substitute(command: &str, spots: &[(usize, usize, String)]) -> (String, bool)
         {
             match (&body, q) {
                 (Some(h), _) if h.quoted => {
-                    blocked = true;
-                    out.push_str(&format!("${{{name}}}"));
+                    literal.push(name.clone());
+                    out.push_str(&command[*start..*end]);
+                    i = *end;
+                    next.next();
+                    continue;
                 }
                 (Some(_), _) => out.push_str(&format!("${{{name}}}")),
                 (None, Q::None) => out.push_str(&format!("\"${{{name}}}\"")),
                 (None, Q::Double) => out.push_str(&format!("${{{name}}}")),
                 (None, Q::Single) => out.push_str(&format!("'\"${{{name}}}\"'")),
             }
+            used.push(name.clone());
             i = *end;
             next.next();
             escaped = false;
@@ -528,7 +536,7 @@ fn substitute(command: &str, spots: &[(usize, usize, String)]) -> (String, bool)
         out.push(c);
         i += c.len_utf8();
     }
-    (out, blocked)
+    (out, used, literal)
 }
 
 fn quoted_heredoc_deny_msg() -> String {
@@ -547,6 +555,10 @@ fn invalid_name_deny_msg(bad: &str) -> String {
     format!(
         "invalid secret name {bad:?} in {{{{secret:...}}}}; use letters, digits and underscores"
     )
+}
+
+fn is_set(name: &str) -> bool {
+    state().session.contains_key(name) || store::index().contains_key(name)
 }
 
 fn deny(reason: String) -> Value {
@@ -575,14 +587,17 @@ pub fn precheck(params: &Value) -> Option<Value> {
     if spots.is_empty() {
         return None;
     }
-    let mut names: Vec<String> = spots.iter().map(|(_, _, n)| n.clone()).collect();
+    let (_, mut names, literal) = substitute(command, &spots);
+    if literal.iter().any(|n| is_set(n)) {
+        return Some(deny(quoted_heredoc_deny_msg()));
+    }
     names.sort();
     names.dedup();
+    if names.is_empty() {
+        return None;
+    }
     if let Some(bad) = names.iter().find(|n| !util::valid_name(n)) {
         return Some(deny(invalid_name_deny_msg(bad)));
-    }
-    if substitute(command, &spots).1 {
-        return Some(deny(quoted_heredoc_deny_msg()));
     }
     let st = state();
     for name in &names {
@@ -622,9 +637,15 @@ pub fn tool_before(params: &Value) -> Value {
     if spots.is_empty() {
         return json!({"decision": "allow"});
     }
-    let mut names: Vec<String> = spots.iter().map(|(_, _, n)| n.clone()).collect();
+    let (inner, mut names, literal) = substitute(command, &spots);
+    if literal.iter().any(|n| is_set(n)) {
+        return deny(quoted_heredoc_deny_msg());
+    }
     names.sort();
     names.dedup();
+    if names.is_empty() {
+        return json!({"decision": "allow"});
+    }
     if let Some(bad) = names.iter().find(|n| !util::valid_name(n)) {
         return deny(format!(
             "invalid secret name {bad:?} in {{{{secret:...}}}}; use letters, digits and underscores"
@@ -670,10 +691,6 @@ pub fn tool_before(params: &Value) -> Value {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "gray-essentials".into());
-    let (inner, blocked) = substitute(command, &spots);
-    if blocked {
-        return deny(quoted_heredoc_deny_msg());
-    }
     let rewritten = format!(
         "{prefix}{} exec --env {} -- bash -c {}",
         util::shell_quote(&exe),
