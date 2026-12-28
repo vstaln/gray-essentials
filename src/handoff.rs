@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-const REQUEST_CHARS: usize = 400;
+const REQUEST_CHARS: usize = 1_600;
 const REPLY_CHARS: usize = 1_200;
 const TITLE_CHARS: usize = 60;
 const MAX_TITLE_CHARS: usize = 80;
@@ -286,13 +286,15 @@ fn build(root: &Path, id: &str) -> Option<String> {
         .iter()
         .rev()
         .find_map(|e| Some((e["entry_id"].as_u64(), real_user_text(e)?)));
-    let last_reply = active.iter().rev().find_map(|e| {
+    let last_reply = active.iter().enumerate().rev().find_map(|(idx, e)| {
         if e["message"]["role"] != "assistant" {
             return None;
         }
         let text = text_content(&e["message"]).trim().to_string();
-        (!text.is_empty()).then_some(text)
+        (!text.is_empty()).then_some((idx, text))
     });
+    let tool_slice_start = last_reply.as_ref().map_or(0, |(idx, _)| idx + 1);
+    let recent_tools = summarize_recent_tools(&active[tool_slice_start..]);
 
     let title = read_title(root, id).or_else(|| {
         let first = first_user.as_deref()?;
@@ -312,10 +314,17 @@ fn build(root: &Path, id: &str) -> Option<String> {
         out.push_str(&quoted(&head, false, cut));
         quoted_something = true;
     }
-    if let Some(text) = last_reply {
+    if let Some((_, text)) = last_reply {
         let (tail, cut) = tail_slice(&text, REPLY_CHARS);
         out.push_str("\n\nWhere it left off (end of the last reply):\n");
         out.push_str(&quoted(&tail, cut, false));
+        quoted_something = true;
+    }
+    if let Some((total_calls, summary)) = recent_tools {
+        out.push_str(&format!(
+            "\n\nRecent tool calls since last reply ({total_calls} total):\n"
+        ));
+        out.push_str(&quoted(&summary, false, false));
         quoted_something = true;
     }
     if let Some((Some(entry_id), _)) = last_user {
@@ -330,6 +339,19 @@ fn carried_request(text: &str) -> Option<String> {
     if !text.starts_with("Continue from ") {
         return None;
     }
+    if let Some(idx) = text.rfind("\n\nEarlier turns: ") {
+        let after_marker = &text[idx + 2..];
+        if let Some((_, tail)) = after_marker.split_once("\n\n") {
+            let trimmed = tail.trim();
+            if !trimmed.is_empty()
+                && !SYNTHETIC_USER_PREFIXES
+                    .iter()
+                    .any(|p| trimmed.starts_with(p))
+            {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
     let (_, rest) = text.split_once("\n\nLast request:\n")?;
     let lines: Vec<&str> = rest
         .lines()
@@ -337,6 +359,47 @@ fn carried_request(text: &str) -> Option<String> {
         .map(|l| l.strip_prefix(' ').unwrap_or(l))
         .collect();
     (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+fn summarize_recent_tools(entries: &[Value]) -> Option<(usize, String)> {
+    let mut calls: Vec<String> = Vec::new();
+    for entry in entries {
+        if entry["message"]["role"] != "assistant" {
+            continue;
+        }
+        let Some(blocks) = entry["message"]["content"].as_array() else {
+            continue;
+        };
+        for block in blocks {
+            if block["type"] != "tool_use" {
+                continue;
+            }
+            let name = block["name"].as_str().unwrap_or("tool");
+            let detail = block["args"]["command"]
+                .as_str()
+                .or_else(|| block["args"]["path"].as_str())
+                .or_else(|| block["args"]["query"].as_str())
+                .map(|s| {
+                    let first = s.lines().next().unwrap_or("").trim();
+                    let short: String = first.chars().take(100).collect();
+                    if first.chars().count() > 100 {
+                        format!("{short}…")
+                    } else {
+                        short
+                    }
+                });
+            match detail {
+                Some(d) if !d.is_empty() => calls.push(format!("- {name}: {d}")),
+                _ => calls.push(format!("- {name}")),
+            }
+        }
+    }
+    let total = calls.len();
+    if total == 0 {
+        return None;
+    }
+    let start = total.saturating_sub(8);
+    Some((total, calls[start..].join("\n")))
 }
 
 fn short_title(text: &str) -> String {
@@ -386,4 +449,54 @@ fn quoted(body: &str, leading_ellipsis: bool, trailing_ellipsis: bool) -> String
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[cfg(test)]
+mod handoff_fix_tests {
+    use super::*;
+
+    #[test]
+    fn carried_request_prefers_user_text_appended_after_handoff() {
+        let prompt = concat!(
+            "Continue from the \"old\" chat (abc-123).\n\n",
+            "Last request:\n",
+            "> old prompt\n\n",
+            "Where it left off (end of the last reply):\n",
+            "> done\n\n",
+            "Earlier turns: `kit recall --id abc-123:10 --around 5` (raise --around for more).\n\n",
+            "yeah go ahead and prepare 0.3 and compare with t3code"
+        );
+        assert_eq!(
+            carried_request(prompt).as_deref(),
+            Some("yeah go ahead and prepare 0.3 and compare with t3code")
+        );
+    }
+
+    #[test]
+    fn carried_request_ignores_synthetic_wake_tail() {
+        let prompt = concat!(
+            "Continue from the \"old\" chat (abc-123).\n\n",
+            "Last request:\n",
+            "> real task\n\n",
+            "Earlier turns: `kit recall --id abc-123:10 --around 5` (raise --around for more).\n\n",
+            "You can continue now. Pick up the task where you left off."
+        );
+        assert_eq!(carried_request(prompt).as_deref(), Some("real task"));
+    }
+
+    #[test]
+    fn summarizes_recent_tool_calls_mid_turn() {
+        let entries = vec![
+            json!({"message": {"role": "assistant", "content": [
+                {"type": "tool_use", "name": "bash", "args": {"command": "cargo test -p gray-acp\necho done"}}
+            ]}}),
+            json!({"message": {"role": "assistant", "content": [
+                {"type": "tool_use", "name": "bash", "args": {"command": "git status -sb"}}
+            ]}}),
+        ];
+        let (n, text) = summarize_recent_tools(&entries).expect("tool summary");
+        assert_eq!(n, 2);
+        assert!(text.contains("- bash: cargo test -p gray-acp"));
+        assert!(text.contains("- bash: git status -sb"));
+    }
 }
