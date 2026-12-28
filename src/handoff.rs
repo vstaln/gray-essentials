@@ -327,12 +327,158 @@ fn build(root: &Path, id: &str) -> Option<String> {
         out.push_str(&quoted(&summary, false, false));
         quoted_something = true;
     }
+    let spills = collect_recent_spills(active);
+    if !spills.is_empty() {
+        out.push_str(
+            "\n\nSpilled outputs still on disk (inspect with `gray spill head|tail|slice|grep <handle>`):\n",
+        );
+        out.push_str(&quoted(&spills.join("\n"), false, false));
+        quoted_something = true;
+    }
+    let subagents = collect_session_subagents(id);
+    if !subagents.is_empty() {
+        out.push_str(
+            "\n\nActive or recent subagents for this chat (inspect with `kit subagent_check` / `kit subagent_message`):\n",
+        );
+        out.push_str(&quoted(&subagents.join("\n"), false, false));
+        quoted_something = true;
+    }
     if let Some((Some(entry_id), _)) = last_user {
         out.push_str(&format!(
             "\n\nEarlier turns: `kit recall --id {id}:{entry_id} --around 5` (raise --around for more)."
         ));
     }
     quoted_something.then_some(out)
+}
+
+fn collect_recent_spills(entries: &[Value]) -> Vec<String> {
+    let spill_dir = crate::paths::gray_home().join("spill");
+    let mut tool_desc: HashMap<String, String> = HashMap::new();
+    for entry in entries {
+        if entry["message"]["role"] != "assistant" {
+            continue;
+        }
+        let Some(blocks) = entry["message"]["content"].as_array() else {
+            continue;
+        };
+        for block in blocks {
+            if block["type"] != "tool_use" {
+                continue;
+            }
+            let Some(id) = block["id"].as_str() else {
+                continue;
+            };
+            let name = block["name"].as_str().unwrap_or("tool");
+            let args = &block["args"];
+            let detail = args["command"]
+                .as_str()
+                .or_else(|| args["path"].as_str())
+                .or_else(|| args["query"].as_str())
+                .map(|s| {
+                    let first = s.lines().next().unwrap_or("").trim();
+                    let (short, cut) = head_slice(first, 60);
+                    if cut { format!("{short}…") } else { short }
+                });
+            let label = match detail {
+                Some(d) if !d.is_empty() => format!("{name}: {d}"),
+                _ => name.to_string(),
+            };
+            tool_desc.insert(id.to_string(), label);
+        }
+    }
+    let mut seen = Vec::new();
+    let mut rows = Vec::new();
+    for entry in entries.iter().rev() {
+        let Some(blocks) = entry["message"]["content"].as_array() else {
+            continue;
+        };
+        for block in blocks {
+            if block["type"] != "tool_result" {
+                continue;
+            }
+            let Some(content) = block["content"].as_str() else {
+                continue;
+            };
+            let id = block["id"].as_str().unwrap_or("");
+            let mut rest = content;
+            let marker = "gray spill head ";
+            while let Some(pos) = rest.find(marker) {
+                let after = &rest[pos + marker.len()..];
+                let handle: String = after.chars().take(16).collect();
+                rest = after;
+                if handle.len() != 16
+                    || !handle
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                    || seen.contains(&handle)
+                    || !spill_dir.join(format!("{handle}.txt")).is_file()
+                {
+                    continue;
+                }
+                seen.push(handle.clone());
+                let label = tool_desc
+                    .get(id)
+                    .map(|s| format!(" ({s})"))
+                    .unwrap_or_default();
+                rows.push(format!("- {handle}{label}"));
+                if rows.len() >= 6 {
+                    rows.reverse();
+                    return rows;
+                }
+            }
+        }
+    }
+    rows.reverse();
+    rows
+}
+
+fn collect_session_subagents(session_id: &str) -> Vec<String> {
+    let dir = crate::paths::gray_home().join("subagents").join("runs");
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut live: Vec<(std::time::SystemTime, String)> = Vec::new();
+    let mut recent: Vec<(std::time::SystemTime, String)> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(raw) = std::fs::read(&path) else {
+            continue;
+        };
+        let Ok(v) = serde_json::from_slice::<Value>(&raw) else {
+            continue;
+        };
+        if v["session_id"].as_str() != Some(session_id) {
+            continue;
+        }
+        let name = v["name"].as_str().unwrap_or("");
+        let status = v["status"].as_str().unwrap_or("unknown");
+        if name.is_empty() {
+            continue;
+        }
+        let model = v["model"]
+            .as_str()
+            .filter(|m| !m.is_empty())
+            .map(|m| format!(", {m}"))
+            .unwrap_or_default();
+        let row = format!("- {name} [{status}{model}]");
+        let mtime = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        if matches!(status, "running" | "waiting" | "queued" | "stopping") {
+            live.push((mtime, row));
+        } else {
+            recent.push((mtime, row));
+        }
+    }
+    live.sort_by_key(|(t, _)| *t);
+    recent.sort_by_key(|(t, _)| std::cmp::Reverse(*t));
+    recent.truncate(4);
+    recent.reverse();
+    live.into_iter().chain(recent).map(|(_, row)| row).collect()
 }
 
 fn carried_request(text: &str) -> Option<String> {
