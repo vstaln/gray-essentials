@@ -34,7 +34,8 @@ pub fn turn_end(host: &Arc<Host>, params: &Value) {
         .as_str()
         .unwrap_or("")
         .to_string();
-    let sooner = match usage_warn::any_free(&provider) {
+    let initial_free = usage_warn::any_free(&provider);
+    let sooner = match initial_free {
         Some(_) => ", or sooner if another account is free",
         None => "",
     };
@@ -45,7 +46,7 @@ pub fn turn_end(host: &Arc<Host>, params: &Value) {
     let session = params["session"]["id"].as_str().unwrap_or("").to_string();
     let host = Arc::clone(host);
     std::thread::spawn(move || {
-        let mut were_out = false;
+        let mut were_out = initial_free == Some(false);
         while TURN_GEN.load(Ordering::Relaxed) == armed {
             let now = crate::paths::now();
             let left = due.saturating_sub(now);
@@ -54,8 +55,10 @@ pub fn turn_end(host: &Arc<Host>, params: &Value) {
                 _ => usage_warn::any_free(&provider),
             };
             were_out |= free == Some(false);
-            let rested = now.saturating_sub(LAST_EARLY.load(Ordering::Relaxed)) >= EARLY_GAP;
-            let early = free == Some(true) && (were_out || rested);
+            let last_early = LAST_EARLY.load(Ordering::Relaxed);
+            let rested = last_early > 0 && now.saturating_sub(last_early) >= EARLY_GAP;
+            let newly_free = free == Some(true) && initial_free != Some(true);
+            let early = free == Some(true) && (were_out || newly_free || rested);
             if TURN_GEN.load(Ordering::Relaxed) != armed {
                 return;
             }

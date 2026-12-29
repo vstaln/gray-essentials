@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-const REQUEST_CHARS: usize = 400;
+const REQUEST_CHARS: usize = 1_600;
 const REPLY_CHARS: usize = 1_200;
 const EARLIER_REQUESTS: usize = 3;
 const EARLIER_CHARS: usize = 200;
@@ -346,6 +346,22 @@ fn build(root: &Path, id: &str) -> Option<String> {
         out.push_str(&quoted(&shown.join("\n"), false, false));
         quoted_something = true;
     }
+    let spills = collect_recent_spills(active);
+    if !spills.is_empty() {
+        out.push_str(
+            "\n\nSpilled outputs still on disk (inspect with `gray spill head|tail|slice|grep <handle>`):\n",
+        );
+        out.push_str(&quoted(&spills.join("\n"), false, false));
+        quoted_something = true;
+    }
+    let subagents = collect_session_subagents(id);
+    if !subagents.is_empty() {
+        out.push_str(
+            "\n\nActive or recent subagents for this chat (inspect with `kit subagent_check` / `kit subagent_message`):\n",
+        );
+        out.push_str(&quoted(&subagents.join("\n"), false, false));
+        quoted_something = true;
+    }
     if let Some(entry_id) = asked_at.and_then(|at| active[at]["entry_id"].as_u64()) {
         out.push_str(&format!(
             "{RECALL}{id}:{entry_id} --around 5` (raise --around for more). Every step with its output: `{}`.",
@@ -401,9 +417,158 @@ fn one_line(text: &str, max: usize) -> String {
     if cut { format!("{head}…") } else { head }
 }
 
+fn collect_recent_spills(entries: &[Value]) -> Vec<String> {
+    let spill_dir = crate::paths::gray_home().join("spill");
+    let mut tool_desc: HashMap<String, String> = HashMap::new();
+    for entry in entries {
+        if entry["message"]["role"] != "assistant" {
+            continue;
+        }
+        let Some(blocks) = entry["message"]["content"].as_array() else {
+            continue;
+        };
+        for block in blocks {
+            if block["type"] != "tool_use" {
+                continue;
+            }
+            let Some(id) = block["id"].as_str() else {
+                continue;
+            };
+            let name = block["name"].as_str().unwrap_or("tool");
+            let args = &block["args"];
+            let detail = args["command"]
+                .as_str()
+                .or_else(|| args["path"].as_str())
+                .or_else(|| args["query"].as_str())
+                .map(|s| {
+                    let first = s.lines().next().unwrap_or("").trim();
+                    let (short, cut) = head_slice(first, 60);
+                    if cut { format!("{short}…") } else { short }
+                });
+            let label = match detail {
+                Some(d) if !d.is_empty() => format!("{name}: {d}"),
+                _ => name.to_string(),
+            };
+            tool_desc.insert(id.to_string(), label);
+        }
+    }
+    let mut seen = Vec::new();
+    let mut rows = Vec::new();
+    for entry in entries.iter().rev() {
+        let Some(blocks) = entry["message"]["content"].as_array() else {
+            continue;
+        };
+        for block in blocks {
+            if block["type"] != "tool_result" {
+                continue;
+            }
+            let Some(content) = block["content"].as_str() else {
+                continue;
+            };
+            let id = block["id"].as_str().unwrap_or("");
+            let mut rest = content;
+            let marker = "gray spill head ";
+            while let Some(pos) = rest.find(marker) {
+                let after = &rest[pos + marker.len()..];
+                let handle: String = after.chars().take(16).collect();
+                rest = after;
+                if handle.len() != 16
+                    || !handle
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                    || seen.contains(&handle)
+                    || !spill_dir.join(format!("{handle}.txt")).is_file()
+                {
+                    continue;
+                }
+                seen.push(handle.clone());
+                let label = tool_desc
+                    .get(id)
+                    .map(|s| format!(" ({s})"))
+                    .unwrap_or_default();
+                rows.push(format!("- {handle}{label}"));
+                if rows.len() >= 6 {
+                    rows.reverse();
+                    return rows;
+                }
+            }
+        }
+    }
+    rows.reverse();
+    rows
+}
+
+fn collect_session_subagents(session_id: &str) -> Vec<String> {
+    let dir = crate::paths::gray_home().join("subagents").join("runs");
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut live: Vec<(std::time::SystemTime, String)> = Vec::new();
+    let mut recent: Vec<(std::time::SystemTime, String)> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(raw) = std::fs::read(&path) else {
+            continue;
+        };
+        if !raw
+            .windows(session_id.len().max(1))
+            .any(|w| w == session_id.as_bytes())
+        {
+            continue;
+        }
+        let Ok(v) = serde_json::from_slice::<Value>(&raw) else {
+            continue;
+        };
+        if v["session_id"].as_str() != Some(session_id) {
+            continue;
+        }
+        let name = v["name"].as_str().unwrap_or("");
+        let status = v["status"].as_str().unwrap_or("unknown");
+        if name.is_empty() {
+            continue;
+        }
+        let model = v["model"]
+            .as_str()
+            .filter(|m| !m.is_empty())
+            .map(|m| format!(", {m}"))
+            .unwrap_or_default();
+        let row = format!("- {name} [{status}{model}]");
+        let mtime = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        if matches!(status, "running" | "waiting" | "queued" | "stopping") {
+            live.push((mtime, row));
+        } else {
+            recent.push((mtime, row));
+        }
+    }
+    live.sort_by_key(|(t, _)| *t);
+    recent.sort_by_key(|(t, _)| std::cmp::Reverse(*t));
+    recent.truncate(4);
+    recent.reverse();
+    live.into_iter().chain(recent).map(|(_, row)| row).collect()
+}
+
 fn carried_request(text: &str) -> Option<String> {
     if !text.starts_with("Continue from ") {
         return None;
+    }
+    if let Some(idx) = text.rfind("\n\nEarlier turns: ") {
+        let after_marker = &text[idx + 2..];
+        if let Some((_, tail)) = after_marker.split_once("\n\n") {
+            let trimmed = tail.trim();
+            if !trimmed.is_empty()
+                && !SYNTHETIC_USER_PREFIXES
+                    .iter()
+                    .any(|p| trimmed.starts_with(p))
+            {
+                return Some(trimmed.to_string());
+            }
+        }
     }
     let (_, rest) = text.split_once("\n\nLast request:\n")?;
     let lines: Vec<&str> = rest
@@ -461,4 +626,38 @@ fn quoted(body: &str, leading_ellipsis: bool, trailing_ellipsis: bool) -> String
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[cfg(test)]
+mod handoff_fix_tests {
+    use super::*;
+
+    #[test]
+    fn carried_request_prefers_user_text_appended_after_handoff() {
+        let prompt = concat!(
+            "Continue from the \"old\" chat (abc-123).\n\n",
+            "Last request:\n",
+            "> old prompt\n\n",
+            "Where it left off (end of the last reply):\n",
+            "> done\n\n",
+            "Earlier turns: `kit recall --id abc-123:10 --around 5` (raise --around for more).\n\n",
+            "yeah go ahead and prepare 0.3 and compare with t3code"
+        );
+        assert_eq!(
+            carried_request(prompt).as_deref(),
+            Some("yeah go ahead and prepare 0.3 and compare with t3code")
+        );
+    }
+
+    #[test]
+    fn carried_request_ignores_synthetic_wake_tail() {
+        let prompt = concat!(
+            "Continue from the \"old\" chat (abc-123).\n\n",
+            "Last request:\n",
+            "> real task\n\n",
+            "Earlier turns: `kit recall --id abc-123:10 --around 5` (raise --around for more).\n\n",
+            "You can continue now. Pick up the task where you left off."
+        );
+        assert_eq!(carried_request(prompt).as_deref(), Some("real task"));
+    }
 }
