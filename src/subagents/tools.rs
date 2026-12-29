@@ -6,18 +6,21 @@
 //! session notes. No duplicate registry —
 //! the supervisor's own runs/ records (session_id-scoped) are the truth.
 
-use anyhow::Result;
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use gray_subagents::widget::{AgentState, quota_note};
-
-use crate::{
-    Entry, backend, chat, collect_entries, foreign_stop, home, menu_order, menu_target,
-    owner_session, resolve_entry, rooted,
-};
+use super::chat::{chat, rooted};
+use super::entries::{Entry, collect_entries, menu_order, menu_target, resolve_entry};
+use super::procs::owner_session;
+use super::runs;
+use super::settings::{check_context, check_effort, model_for};
+use super::supervisor::backend;
+use super::widget::{AgentState, quota_note};
+use super::workers::foreign_stop;
+use crate::host::Host;
+use crate::paths;
 
 const COLLECT_MAX_WAIT_MS: u64 = 120_000;
 
@@ -40,43 +43,18 @@ fn session_id(params: &Value) -> String {
         .unwrap_or_else(|| "default".into())
 }
 
-fn notes_file(sid: &str) -> Result<PathBuf> {
-    Ok(home()?
+fn notes_file(sid: &str) -> PathBuf {
+    paths::gray_home()
         .join("subagents")
         .join("notes")
-        .join(format!("{}.md", sanitize(sid))))
-}
-
-fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
+        .join(format!("{}.md", sanitize(sid)))
 }
 
 /// Runs this session spawned — the supervisor records owner `session_id`
 /// on every job, so the registry doubles as the subagent spawn ledger.
 fn owned_runs(sid: &str) -> Vec<Value> {
-    let dir = match home() {
-        Ok(h) => h.join("subagents").join("runs"),
-        Err(_) => return Vec::new(),
-    };
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut jobs = Vec::new();
-    for e in rd.flatten() {
-        let p = e.path();
-        if p.extension().and_then(|s| s.to_str()) != Some("json") {
-            continue;
-        }
-        let Ok(j) = serde_json::from_slice::<Value>(&std::fs::read(&p).unwrap_or_default()) else {
-            continue;
-        };
-        if j["session_id"].as_str() == Some(sid) {
-            jobs.push(j);
-        }
-    }
+    let mut jobs = runs::rows(&runs::dir()).unwrap_or_default();
+    jobs.retain(|job| job["session_id"].as_str() == Some(sid));
     jobs.sort_by(|a, b| {
         b["created"]
             .as_f64()
@@ -85,8 +63,6 @@ fn owned_runs(sid: &str) -> Vec<Value> {
     });
     jobs
 }
-
-// ---------- tools ----------
 
 /// Batch items as the supervisor reads them: `prompt` is the documented alias
 /// of `task`, so an item with no `task` (or an empty one) takes its `prompt`.
@@ -109,11 +85,7 @@ fn batch_items(tasks: &[Value]) -> Vec<Value> {
 }
 
 fn job_record(rid: &str) -> Option<Value> {
-    let path = home()
-        .ok()?
-        .join("subagents")
-        .join("runs")
-        .join(format!("{rid}.json"));
+    let path = runs::dir().join(format!("{rid}.json"));
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
@@ -155,13 +127,13 @@ fn subagent_spawn(params: &Value, args: &Value) -> Result<String, String> {
             .filter_map(|task| task["host"].as_str())
             .find(|host| *host != "local")
             .or(args["host"].as_str());
-        run["model"] = json!(crate::model_for(m, host).map_err(|e| e.to_string())?);
+        run["model"] = json!(model_for(m, host).map_err(|e| e.to_string())?);
     }
     if let Some(e) = args["effort"].as_str().filter(|s| !s.is_empty()) {
-        run["effort"] = json!(crate::check_effort(e).map_err(|e| e.to_string())?);
+        run["effort"] = json!(check_effort(e).map_err(|e| e.to_string())?);
     }
     if let Some(c) = args["context"].as_str().filter(|s| !s.is_empty()) {
-        run["context"] = json!(crate::check_context(c).map_err(|e| e.to_string())?);
+        run["context"] = json!(check_context(c).map_err(|e| e.to_string())?);
     }
     run["session"] = params
         .get("session")
@@ -352,7 +324,7 @@ fn subagent_note(params: &Value, args: &Value) -> Result<String, String> {
         .chars()
         .take(512)
         .collect::<String>();
-    let path = notes_file(&sid).map_err(|e| e.to_string())?;
+    let path = notes_file(&sid);
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -361,11 +333,9 @@ fn subagent_note(params: &Value, args: &Value) -> Result<String, String> {
         .append(true)
         .open(&path)
         .map_err(|e| format!("cannot append note file: {e}"))?;
-    writeln!(f, "- [{}] {}", now(), msg).map_err(|e| e.to_string())?;
+    writeln!(f, "- [{}] {}", paths::now(), msg).map_err(|e| e.to_string())?;
     Ok(format!("noted → {}", path.display()))
 }
-
-// ---------- wire surface ----------
 
 /// Names from before the rename. Sessions recorded earlier replay these
 /// `rlm_*` calls, so the dispatcher still routes them to the same handlers;
@@ -397,33 +367,25 @@ pub fn is_subagent_tool(name: &str) -> bool {
     )
 }
 
-/// One tool call → (tool-result value, extra outbound frames to print
-/// first — currently just the optional host/say delivery).
-pub fn handle_tool(params: &Value) -> (Value, Vec<Value>) {
+pub fn handle_tool(host: &Host, params: &Value) -> Value {
     let name = canonical_tool(params["name"].as_str().unwrap_or(""));
     let args = &params["args"];
-    let res: Result<String, String> = match name {
+    let res = match name {
         "subagent_spawn" => subagent_spawn(params, args),
         "subagent_check" => subagent_check(params, args),
         "subagent_message" => subagent_message(params, args),
         "subagent_stop" => subagent_stop(params, args),
         "subagent_note" => subagent_note(params, args),
-        other => {
-            return (
-                json!({"content": format!("unknown tool {other}"), "is_error": true}),
-                Vec::new(),
-            );
-        }
+        other => Err(format!("unknown tool {other}")),
     };
-    let mut frames = Vec::new();
     if name == "subagent_note" && res.is_ok() {
         let msg = args["message"].as_str().unwrap_or("");
-        frames.push(json!({"id": "subagent-say", "method": "host/say",
+        host.write(&json!({"id": "subagent-say", "method": "host/say",
             "params": {"text": format!("subagent progress: {}", msg.chars().take(200).collect::<String>())}}));
     }
     match res {
-        Ok(c) => (json!({"content": c}), frames),
-        Err(e) => (json!({"content": e, "is_error": true}), frames),
+        Ok(content) => json!({"content": content}),
+        Err(content) => json!({"content": content, "is_error": true}),
     }
 }
 

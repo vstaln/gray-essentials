@@ -1,5 +1,10 @@
 //! Compact above-editor tree, adapted from @gotgenes/pi-subagents 19.3.5.
-//! See THIRD_PARTY_NOTICES.md for upstream attribution.
+//! See NOTICE.md for upstream attribution.
+
+use anyhow::Result;
+use serde_json::{Value, json};
+
+use super::entries::collect_entries;
 
 /// One agent's display state. Strings are display-ready, not inferred metrics.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,14 +75,10 @@ pub fn pretty_model(id: &str) -> String {
     out.join(" ")
 }
 
-/// Plain-text tree, without ANSI styling or a trailing newline.
-pub fn render_widget(agents: &[AgentRow]) -> String {
-    render_widget_spans(agents, 0).0
-}
-
-/// [`render_widget`] plus the `(line, start, end)` char ranges the host
-/// shimmers: the running rows' icon and name only, never the whole row, so
-/// the sweep never reads as random bold words in the task text.
+/// Plain-text tree, without ANSI styling or a trailing newline, plus the
+/// `(line, start, end)` char ranges the host shimmers: the running rows' icon
+/// and name only, never the whole row, so the sweep never reads as random bold
+/// words in the task text.
 /// `offset` pages the band: the first `offset` rows of `ordered` are skipped
 /// and a `↑N above` marker replaces them, so a taller band can page instead
 /// of silently clipping.
@@ -275,6 +276,42 @@ fn clean(text: &str) -> String {
         .collect::<String>()
         .trim()
         .to_string()
+}
+
+pub fn widget(demo: bool, offset: usize) -> Result<Value> {
+    let mut rows = Vec::new();
+    if demo {
+        rows.push(AgentRow {
+            name: "auth-survey".into(),
+            description: "Find authentication entry points".into(),
+            stats: "14.2s".into(),
+            model: "Haiku 5.5".into(),
+            result: String::new(),
+            state: AgentState::Running {
+                activity: "searching…".into(),
+            },
+        });
+        rows.push(AgentRow {
+            name: "session-check".into(),
+            description: "Check session handling".into(),
+            stats: "38.4s".into(),
+            model: "Haiku 5.5".into(),
+            result: String::new(),
+            state: AgentState::Running {
+                activity: "reading…".into(),
+            },
+        });
+    } else {
+        rows = collect_entries(false, false)?
+            .into_iter()
+            .map(|entry| entry.row)
+            .collect();
+    }
+    let (text, ranges) = render_widget_spans(&rows, offset);
+    // `shimmer_lines` stays for hosts that predate `shimmer_ranges`.
+    let mut shimmer: Vec<usize> = ranges.iter().map(|r| r.0).collect();
+    shimmer.dedup();
+    Ok(json!({"version":1,"text":text,"shimmer_lines":shimmer,"shimmer_ranges":ranges}))
 }
 
 #[cfg(test)]

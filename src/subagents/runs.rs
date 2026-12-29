@@ -1,8 +1,10 @@
 use anyhow::Result;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
+
+use crate::paths;
 
 const VERSION: &str = "gray-subagent-runs 2";
 const WORTH_SAVING: usize = 16;
@@ -35,10 +37,14 @@ const KEEP: [&str; 25] = [
     "team",
 ];
 
+pub fn dir() -> PathBuf {
+    paths::gray_home().join("subagents").join("runs")
+}
+
 /// What the lists show of every run. Finished runs come from an index keyed
 /// by file time and size, because parsing thousands of old records again on
 /// each refresh took most of a second.
-pub(crate) fn rows(dir: &Path) -> Result<Vec<Value>> {
+pub fn rows(dir: &Path) -> Result<Vec<Value>> {
     let index = dir.with_file_name("runs-index-2");
     let text = std::fs::read_to_string(&index).unwrap_or_default();
     let mut lines = text.lines();
@@ -93,7 +99,7 @@ pub(crate) fn rows(dir: &Path) -> Result<Vec<Value>> {
         .and_then(|at| at.elapsed().ok())
         .is_none_or(|age| age.as_secs() > STALE_SECS);
     if added >= WORTH_SAVING || (added > 0 && old) {
-        let _ = crate::write_atomic(&index, kept.as_bytes());
+        let _ = paths::write_private(&index, kept.as_bytes());
     }
     Ok(out)
 }

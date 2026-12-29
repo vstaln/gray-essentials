@@ -32,6 +32,7 @@ mod skills;
 mod sources;
 mod state;
 mod status_command;
+mod subagents;
 mod suggest;
 mod templates;
 #[allow(dead_code)]
@@ -75,7 +76,8 @@ const USAGE: &str = "/essentials               sessions, features, detected tool
 /secrets              list secret names, lifetimes and last use (never values)\n\
 /skills [name|verb]   list, run, search, install and toggle agent skills\n\
 /cd [path]            reopen this chat in another folder\n\
-/scaffold [dialect]   show or pin the active per-model tool dialect";
+/scaffold [dialect]   show or pin the active per-model tool dialect\n\
+/subagents            launch and manage subagents";
 
 const AMBITION: &str = "Be ambitious about the outcome, conservative about complexity.";
 const CUSTOMIZE: &str = "The user can change how Gray itself looks and behaves: its colors, layout, which parts of the window are shown, shortcuts, prompt and plugins. When they ask for that, run `gray --dump-customization` and edit the files it names.";
@@ -253,6 +255,11 @@ const PARTS: &[parts::Part] = &[
         description: "run a shell command for the status line",
     },
     parts::Part {
+        name: subagents::NAME,
+        default: true,
+        description: "helper agents that run in the background",
+    },
+    parts::Part {
         name: "suggest",
         default: true,
         description: "suggest the next prompt as ghost text",
@@ -283,6 +290,8 @@ const PARTS: &[parts::Part] = &[
         description: "warn at 75, 90 and 95 percent of a usage limit",
     },
 ];
+
+const STANDALONE: &[&str] = &[subagents::NAME];
 
 const COMMANDS: &[(&str, &str, &str)] = &[
     (
@@ -369,6 +378,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "/scaffold",
         "show or pin the active per-model tool dialect",
     ),
+    (
+        subagents::NAME,
+        subagents::COMMAND,
+        "launch and manage subagents",
+    ),
 ];
 
 const SETTING_PARTS: &[(&str, &str)] = &[
@@ -401,6 +415,7 @@ const TURN_LOCAL: &[(&str, &str, &[&str])] = &[
     ("diff", "/diff", &["*"]),
     ("secrets", "/secrets", &["*"]),
     ("scaffold", "/scaffold", &["*"]),
+    (subagents::NAME, subagents::COMMAND, &["", "status", "view"]),
 ];
 
 const COMMAND_COMPLETIONS: &[(&str, &str, &[&str])] = &[
@@ -444,6 +459,20 @@ fn setting_rows(parts: &parts::Parts) -> Value {
     )
 }
 
+fn fixed_tools(parts: &parts::Parts) -> Vec<Value> {
+    let mut tools: Vec<Value> = Vec::new();
+    if parts.on("secrets") {
+        tools.push(secrets::tool_def());
+    }
+    if parts.on("skills") {
+        tools.extend(skills::tool_defs());
+    }
+    if parts.on(subagents::NAME) {
+        tools.extend(subagents::tools());
+    }
+    tools
+}
+
 fn manifest(parts: &parts::Parts) -> Value {
     let prompts = if parts.on("templates") {
         templates::list()
@@ -476,6 +505,9 @@ fn manifest(parts: &parts::Parts) -> Value {
             Value::Array(skills::verb_completions()),
         );
     }
+    if parts.on(subagents::NAME) {
+        command_completions.insert(subagents::COMMAND.to_string(), subagents::completions());
+    }
     for name in commands
         .iter()
         .filter(|c| !matches!(c.as_ref(), "/essentials" | "/qol"))
@@ -507,13 +539,7 @@ fn manifest(parts: &parts::Parts) -> Value {
         commands.push(name);
         completion.push(template.name.clone());
     }
-    let mut tools: Vec<Value> = Vec::new();
-    if parts.on("secrets") {
-        tools.push(secrets::tool_def());
-    }
-    if parts.on("skills") {
-        tools.extend(skills::tool_defs());
-    }
+    let tools = fixed_tools(parts);
     let mut hooks: Vec<&str> = Vec::new();
     if parts.on("sessions")
         || parts.on("detect")
@@ -549,15 +575,26 @@ fn manifest(parts: &parts::Parts) -> Value {
     if parts.on("mention") {
         hooks.push("input/mention");
     }
-    if parts.on("secrets") || parts.on("permissions") || parts.on("guard") {
+    if parts.on("secrets")
+        || parts.on("permissions")
+        || parts.on("guard")
+        || parts.on(subagents::NAME)
+    {
         hooks.push("tool/before");
     }
     if parts.on("secrets") || parts.on("guard") {
         hooks.push("tool/after");
     }
-    if ["skills", "secrets", "ambition", "customize", "check-work"]
-        .iter()
-        .any(|part| parts.on(part))
+    if [
+        "skills",
+        "secrets",
+        "ambition",
+        "customize",
+        "check-work",
+        subagents::NAME,
+    ]
+    .iter()
+    .any(|part| parts.on(part))
     {
         hooks.push("prompt/context");
     }
@@ -568,8 +605,12 @@ fn manifest(parts: &parts::Parts) -> Value {
         || parts.on("setup")
         || parts.on("update")
         || parts.on("usage-warn")
+        || parts.on(subagents::NAME)
     {
         capabilities.push("host.say");
+    }
+    if parts.on(subagents::NAME) {
+        capabilities.push("widget.override");
     }
     if parts.on("links") {
         capabilities.push("host.links");
@@ -623,9 +664,11 @@ fn manifest(parts: &parts::Parts) -> Value {
         "name": PLUGIN_NAME,
         "version": env!("CARGO_PKG_VERSION"),
         "protocol": if parts.on("scaffold") { DYNAMIC_PROTOCOL } else { PROTOCOL },
-        "description": "Gray essentials: UX bundle, vim mode, themes, permissions, secrets, skills, setup, and updates",
+        "description": "Gray essentials: UX bundle, vim mode, themes, permissions, secrets, skills, subagents, setup, and updates",
         "tools": tools,
         "commands": commands,
+        "subcommands": if parts.on(subagents::NAME) { json!([subagents::NAME]) } else { json!([]) },
+        "widget": parts.on(subagents::NAME),
         "command_descriptions": descriptions,
         "turn_local": turn_local,
         "hooks": hooks,
@@ -763,6 +806,9 @@ fn command_run(
             ["scanned"] => detect::scanned_report(),
             _ => setup::command(host, words.first().copied()),
         };
+    }
+    if name.trim_start_matches('/') == subagents::NAME && parts.on(subagents::NAME) {
+        return subagents::command(params).unwrap_or_else(|why| json!({"text": why}));
     }
     if name == "/cd" && parts.on("cd") {
         return cd::command(host, params, &session_cwd(params), &argv);
@@ -904,6 +950,11 @@ fn tool_before(
     params: &Value,
     parts: &parts::Parts,
 ) -> Value {
+    if parts.on(subagents::NAME)
+        && let Some(denied) = subagents::denied(params)
+    {
+        return denied;
+    }
     if parts.on("guard") {
         let verdict = guard::tool_before(params);
         if verdict.get("decision").and_then(Value::as_str) == Some("deny") {
@@ -944,6 +995,33 @@ fn tool_before(
     }
 }
 
+fn prompt_context(params: &Value, enabled: &parts::Parts) -> String {
+    std::thread::scope(|scope| {
+        let agents = enabled
+            .on(subagents::NAME)
+            .then(|| scope.spawn(|| subagents::context(params)));
+        let mut texts = Vec::new();
+        for (part, text) in [
+            ("ambition", AMBITION),
+            ("customize", CUSTOMIZE),
+            ("check-work", CHECK_WORK),
+        ] {
+            if enabled.on(part) {
+                texts.push(text.to_string());
+            }
+        }
+        if enabled.on("secrets") {
+            texts.push(secrets::prompt_context());
+        }
+        if enabled.on("skills") {
+            texts.extend(skills::prompt_context(params));
+        }
+        texts.extend(agents.and_then(|agents| agents.join().ok()));
+        texts.retain(|text| !text.is_empty());
+        texts.join("\n\n")
+    })
+}
+
 fn merge_after(mut base: Value, next: Value) -> Value {
     if let (Some(base), Value::Object(next)) = (base.as_object_mut(), next) {
         base.extend(next);
@@ -969,13 +1047,7 @@ fn handle(
             json!({"id": id, "result": manifest(enabled)})
         }
         "plugin/tools" => {
-            let mut tools: Vec<Value> = Vec::new();
-            if enabled.on("secrets") {
-                tools.push(secrets::tool_def());
-            }
-            if enabled.on("skills") {
-                tools.extend(skills::tool_defs());
-            }
+            let mut tools = fixed_tools(enabled);
             if enabled.on("scaffold") {
                 tools.extend(scaffold::tool_defs(params));
             }
@@ -997,39 +1069,15 @@ fn handle(
             }
             json!({"id": id, "result": result})
         }
-        "prompt/context" => {
-            let mut texts = Vec::new();
-            for (part, text) in [
-                ("ambition", AMBITION),
-                ("customize", CUSTOMIZE),
-                ("check-work", CHECK_WORK),
-            ] {
-                if enabled.on(part) {
-                    texts.push(text.to_string());
-                }
-            }
-            if enabled.on("secrets") {
-                let guidance = secrets::prompt_context();
-                if !guidance.is_empty() {
-                    texts.push(guidance);
-                }
-            }
-            if enabled.on("skills")
-                && let Some(listing) = skills::prompt_context(params)
-                && !listing.is_empty()
-            {
-                texts.push(listing);
-            }
-            json!({"id": id, "result": {"text": texts.join("
-
-")}})
-        }
+        "prompt/context" => json!({"id": id, "result": {"text": prompt_context(params, enabled)}}),
         "tool/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let result = if name == secrets::TOOL_NAME && enabled.on("secrets") {
                 secrets::tool_call(host, params)
             } else if skills::TOOLS.contains(&name) && enabled.on("skills") {
                 skills::tool_call(name, params)
+            } else if subagents::is_tool(name) && enabled.on(subagents::NAME) {
+                subagents::tool_call(host, params)
             } else if scaffold::is_tool(name) && enabled.on("scaffold") {
                 scaffold::tool_call(name, params)
             } else {
@@ -1125,7 +1173,7 @@ fn sidecar(enabled: Arc<parts::Parts>) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let enabled = parts::Parts::load("essentials", PARTS);
+    let enabled = parts::Parts::load("essentials", PARTS, STANDALONE);
     let disabled = |part: &str| !enabled.on(part);
     match args.first().map(String::as_str) {
         Some("manifest") => {
@@ -1184,6 +1232,19 @@ fn main() {
                 .as_str()
                 .unwrap_or("")
         ),
+        Some("widget") if disabled(subagents::NAME) => {
+            println!("{}", json!({"version": 1, "text": ""}));
+        }
+        Some("widget") => std::process::exit(subagents::run(&args)),
+        Some("subagents" | "narrow" | "plan") if disabled(subagents::NAME) => {
+            eprintln!(
+                "The subagents part of essentials is off. Turn it on with: gray plugin enable essentials/subagents"
+            );
+            std::process::exit(1);
+        }
+        Some("subagents") => std::process::exit(subagents::run(&args[1..])),
+        Some("narrow") => std::process::exit(subagents::run_narrow(&args[1..])),
+        Some("plan") => std::process::exit(subagents::run_narrow(&args)),
         Some("scanned") if disabled("detect") => println!("detect is off in this install"),
         Some("scanned") => {
             println!(
@@ -1215,7 +1276,7 @@ mod tests {
 
     #[test]
     fn manifest_includes_skills_and_secrets() {
-        let m = manifest(&parts::Parts::load("essentials", PARTS));
+        let m = manifest(&parts::Parts::load("essentials", PARTS, STANDALONE));
         assert_eq!(m["name"], "essentials");
         let commands: Vec<&str> = m["commands"]
             .as_array()
@@ -1234,7 +1295,18 @@ mod tests {
             .collect();
         assert_eq!(
             tools,
-            ["secret_request", "skill", "skills_search", "skills_install",]
+            [
+                "secret_request",
+                "skill",
+                "skills_search",
+                "skills_install",
+                "narrow_delegate",
+                "subagent_spawn",
+                "subagent_check",
+                "subagent_message",
+                "subagent_stop",
+                "subagent_note",
+            ]
         );
         assert!(m["command_completions"]["/skills"].is_array());
     }

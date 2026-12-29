@@ -22,13 +22,13 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
+use crate::paths;
+
 pub const ENV_GRANT: &str = "GRAY_NARROW_GRANT";
 pub const ENV_DEPTH: &str = "GRAY_NARROW_DEPTH";
 pub const ENV_MAX_DEPTH: &str = "GRAY_NARROW_MAX_DEPTH";
 pub const ENV_RUN: &str = "GRAY_NARROW_RUN";
 pub const ENV_LEDGER: &str = "GRAY_NARROW_LEDGER";
-/// Optional override for locating the `gray-narrow` binary (integrators).
-pub const ENV_BIN: &str = "GRAY_NARROW_BIN";
 
 pub const WILDCARD: &str = "tool:*";
 /// pi-daddy's default delegation bound.
@@ -54,29 +54,18 @@ pub const SUBSUMPTION: &[(&str, &[&str])] = &[(
 /// grant covering bash must be explicitly approved at the delegation boundary.
 pub const DEFAULT_GATED: &[&str] = &["tool:bash"];
 
-pub fn gray_home() -> PathBuf {
-    std::env::var_os("GRAY_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".gray")))
-        .unwrap_or_else(|| PathBuf::from("."))
-}
-
 /// The append-only narrowing ledger: `$GRAY_NARROW_LEDGER` or the spec'd
 /// default `~/.gray/narrow-ledger.jsonl`.
 pub fn ledger_path() -> PathBuf {
     std::env::var_os(ENV_LEDGER)
         .map(PathBuf::from)
-        .unwrap_or_else(|| gray_home().join("narrow-ledger.jsonl"))
+        .unwrap_or_else(|| paths::gray_home().join("narrow-ledger.jsonl"))
 }
 
 /// Per-run records and child output logs.
 pub fn runs_dir() -> PathBuf {
-    gray_home().join("narrow").join("runs")
+    paths::gray_home().join("narrow").join("runs")
 }
-
-// ---------------------------------------------------------------------------
-// Capability grammar
-// ---------------------------------------------------------------------------
 
 /// Loose check on the *enforcement* path: the id parses as one capability.
 /// The grant is comma-separated in an env var, so `,`/CR/LF/NUL are the
@@ -146,10 +135,6 @@ pub fn parse_capability_list(csv: &str) -> Result<Vec<String>, String> {
     }
     Ok(out)
 }
-
-// ---------------------------------------------------------------------------
-// Glob matching (`*`/`?`, same shape as gray-tool-gate)
-// ---------------------------------------------------------------------------
 
 pub fn glob_match(pat: &str, s: &str) -> bool {
     let p: Vec<char> = pat.chars().collect();
@@ -229,10 +214,6 @@ fn covers_call(cap: &str, name: &str, args: &Value) -> bool {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Grant state (env)
-// ---------------------------------------------------------------------------
-
 /// This process's grant: `None` = ungoverned (governance is opt-in, same as
 /// pi-daddy); `Some(list)` = the effective capability ceiling for this
 /// session. An explicitly empty value is an empty grant — denies everything.
@@ -294,10 +275,6 @@ pub fn depth_config() -> (u32, u32, Vec<&'static str>) {
     }
     (depth, max, malformed)
 }
-
-// ---------------------------------------------------------------------------
-// resolve() — the security surface, pure.
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Default)]
 pub struct ResolveInput {
@@ -447,10 +424,6 @@ pub fn resolve(input: &ResolveInput) -> ResolveOutput {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Ledger — append-only JSONL at ~/.gray/narrow-ledger.jsonl
-// ---------------------------------------------------------------------------
-
 /// Append one event. Single `write` of a single line under O_APPEND; creates
 /// the parent dir. Never panics on I/O — callers decide whether to hard-fail.
 pub fn append_ledger(event: &Value) -> std::io::Result<()> {
@@ -542,7 +515,6 @@ pub fn grant_env_value(effective: &[String]) -> Result<String, String> {
     Ok(effective.join(","))
 }
 
-// ---------------------------------------------------------------------------
 #[cfg(test)]
 mod tests {
     use super::*;

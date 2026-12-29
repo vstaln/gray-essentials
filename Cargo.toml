@@ -11,6 +11,10 @@ path = "src/main.rs"
 
 [dependencies]
 libc = "0.2"
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+ratatui = "0.29"
+tempfile = "3"
 serde = { version = "1", features = ["derive"] }
 fancy-regex = "0.14"
 serde_json = "1"
@@ -20,6 +24,9 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 toml = "0.8"
 crossterm = "0.28"
 image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_System_Threading"] }
 
 [profile.release]
 strip = true
@@ -33,6 +40,3 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
-
-[dev-dependencies]
-tempfile = "3"

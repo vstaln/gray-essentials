@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use crate::subagents::runs;
+
 const REQUEST_CHARS: usize = 1_600;
 const REPLY_CHARS: usize = 1_200;
 const EARLIER_REQUESTS: usize = 3;
@@ -499,55 +501,29 @@ fn collect_recent_spills(entries: &[Value]) -> Vec<String> {
 }
 
 fn collect_session_subagents(session_id: &str) -> Vec<String> {
-    let dir = crate::paths::gray_home().join("subagents").join("runs");
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut live: Vec<(std::time::SystemTime, String)> = Vec::new();
-    let mut recent: Vec<(std::time::SystemTime, String)> = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+    let mut live: Vec<(f64, String)> = Vec::new();
+    let mut recent: Vec<(f64, String)> = Vec::new();
+    for job in runs::rows(&runs::dir()).unwrap_or_default() {
+        let name = job["name"].as_str().unwrap_or("");
+        if name.is_empty() || job["session_id"].as_str() != Some(session_id) {
             continue;
         }
-        let Ok(raw) = std::fs::read(&path) else {
-            continue;
-        };
-        if !raw
-            .windows(session_id.len().max(1))
-            .any(|w| w == session_id.as_bytes())
-        {
-            continue;
-        }
-        let Ok(v) = serde_json::from_slice::<Value>(&raw) else {
-            continue;
-        };
-        if v["session_id"].as_str() != Some(session_id) {
-            continue;
-        }
-        let name = v["name"].as_str().unwrap_or("");
-        let status = v["status"].as_str().unwrap_or("unknown");
-        if name.is_empty() {
-            continue;
-        }
-        let model = v["model"]
+        let status = job["status"].as_str().unwrap_or("unknown");
+        let model = job["model"]
             .as_str()
             .filter(|m| !m.is_empty())
             .map(|m| format!(", {m}"))
             .unwrap_or_default();
         let row = format!("- {name} [{status}{model}]");
-        let mtime = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        let created = job["created"].as_f64().unwrap_or(0.0);
         if matches!(status, "running" | "waiting" | "queued" | "stopping") {
-            live.push((mtime, row));
+            live.push((created, row));
         } else {
-            recent.push((mtime, row));
+            recent.push((job["finished"].as_f64().unwrap_or(created), row));
         }
     }
-    live.sort_by_key(|(t, _)| *t);
-    recent.sort_by_key(|(t, _)| std::cmp::Reverse(*t));
+    live.sort_by(|a, b| a.0.total_cmp(&b.0));
+    recent.sort_by(|a, b| b.0.total_cmp(&a.0));
     recent.truncate(4);
     recent.reverse();
     live.into_iter().chain(recent).map(|(_, row)| row).collect()

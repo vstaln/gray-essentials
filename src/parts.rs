@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 use serde_json::{Value, json};
+
+use crate::paths;
 
 pub struct Part {
     pub name: &'static str,
@@ -13,18 +14,8 @@ pub struct Parts {
     on: BTreeMap<&'static str, bool>,
 }
 
-fn gray_home() -> PathBuf {
-    if let Some(h) = std::env::var_os("GRAY_HOME") {
-        return PathBuf::from(h);
-    }
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .unwrap_or_default();
-    PathBuf::from(home).join(".gray")
-}
-
 fn overrides(bundle: &str) -> BTreeMap<String, bool> {
-    std::fs::read_to_string(gray_home().join("plugins").join("parts.json"))
+    std::fs::read_to_string(paths::gray_home().join("plugins").join("parts.json"))
         .ok()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
         .and_then(|v| v.get(bundle).cloned())
@@ -32,14 +23,30 @@ fn overrides(bundle: &str) -> BTreeMap<String, bool> {
         .unwrap_or_default()
 }
 
+fn standalone(plugin: &str) -> Option<bool> {
+    let raw = std::fs::read(paths::gray_home().join("plugins").join("lock.json")).ok()?;
+    let lock: Value = serde_json::from_slice(&raw).ok()?;
+    let entry = lock["plugins"].get(plugin)?;
+    Some(entry["removed"] != true && entry["enabled"] != false)
+}
+
 impl Parts {
-    pub fn load(bundle: &str, all: &[Part]) -> Self {
+    pub fn load(bundle: &str, all: &[Part], replaced: &[&str]) -> Self {
         let o = overrides(bundle);
+        let on = |p: &Part| {
+            let chosen = o.get(p.name).copied();
+            let old = replaced
+                .contains(&p.name)
+                .then(|| standalone(p.name))
+                .flatten();
+            match old {
+                Some(true) => false,
+                Some(false) => chosen.unwrap_or(false),
+                None => chosen.unwrap_or(p.default),
+            }
+        };
         Self {
-            on: all
-                .iter()
-                .map(|p| (p.name, o.get(p.name).copied().unwrap_or(p.default)))
-                .collect(),
+            on: all.iter().map(|p| (p.name, on(p))).collect(),
         }
     }
 
