@@ -200,14 +200,19 @@ impl ApprovalGate {
                 if (tool == "write" || tool == "edit")
                     && let Some(p) = tool_path(args)
                 {
-                    let full = if Path::new(&p).is_absolute() {
-                        PathBuf::from(&p)
-                    } else {
-                        cwd.join(&p)
-                    };
+                    let full = resolve_in(cwd, &p);
                     if self.cache.remembered_path(&full) {
                         return Ok(true);
                     }
+                }
+                if tool == "apply_patch"
+                    && let Some(paths) = patch_paths(args)
+                    && !paths.is_empty()
+                    && paths
+                        .iter()
+                        .all(|p| self.cache.remembered_path(&resolve_in(cwd, p)))
+                {
+                    return Ok(true);
                 }
                 if tool == "bash"
                     && let Some(cmd) = args.get("command").and_then(|v| v.as_str())
@@ -225,12 +230,14 @@ impl ApprovalGate {
         if (tool == "write" || tool == "edit")
             && let Some(p) = tool_path(args)
         {
-            let full = if Path::new(&p).is_absolute() {
-                PathBuf::from(&p)
-            } else {
-                cwd.join(&p)
-            };
-            self.cache.remember_path(full);
+            self.cache.remember_path(resolve_in(cwd, &p));
+        }
+        if tool == "apply_patch"
+            && let Some(paths) = patch_paths(args)
+        {
+            for p in paths {
+                self.cache.remember_path(resolve_in(cwd, &p));
+            }
         }
         if tool == "bash"
             && let Some(cmd) = args.get("command").and_then(|v| v.as_str())
@@ -333,6 +340,31 @@ pub fn path_in_cwd(cwd: &Path, path: &str) -> bool {
     target.starts_with(root)
 }
 
+fn patch_paths(args: &serde_json::Value) -> Option<Vec<String>> {
+    let raw = args
+        .get("input")
+        .or_else(|| args.get("patch"))
+        .and_then(|v| v.as_str())?;
+    crate::scaffold::patch_paths(raw).ok()
+}
+
+fn is_permissions_file(cwd: &Path, path: &str) -> bool {
+    let target = resolve_in(cwd, path);
+    let normalized = crate::scaffold::clean_path(&target);
+    if normalized == crate::scaffold::clean_path(&rules_path(Scope::Project, cwd))
+        || normalized == crate::scaffold::clean_path(&rules_path(Scope::User, cwd))
+    {
+        return true;
+    }
+    normalized
+        .file_name()
+        .is_some_and(|n| n == "permissions.json")
+        && normalized
+            .parent()
+            .and_then(|p| p.file_name())
+            .is_some_and(|n| n == ".gray")
+}
+
 /// Static verdict for a tool call: no asking, no session memory yet.
 pub fn verdict(mode: &str, tool: &str, args: &serde_json::Value, cwd: &Path) -> Verdict {
     match normalize_mode(mode).unwrap_or(MODE_AUTO) {
@@ -344,9 +376,20 @@ pub fn verdict(mode: &str, tool: &str, args: &serde_json::Value, cwd: &Path) -> 
         _ => match tool {
             "read" | "ls" | "find" | "grep" | "skill" => Verdict::Allow,
             "write" | "edit" => match tool_path(args) {
-                Some(p) if path_in_cwd(cwd, &p) => Verdict::Allow,
+                Some(p) if path_in_cwd(cwd, &p) && !is_permissions_file(cwd, &p) => Verdict::Allow,
                 Some(_) => Verdict::Ask,
                 None => Verdict::Ask,
+            },
+            "apply_patch" => match patch_paths(args) {
+                Some(paths)
+                    if !paths.is_empty()
+                        && paths
+                            .iter()
+                            .all(|p| path_in_cwd(cwd, p) && !is_permissions_file(cwd, p)) =>
+                {
+                    Verdict::Allow
+                }
+                _ => Verdict::Ask,
             },
             "bash" => Verdict::Ask,
             // Fail closed: unknown/sidecar tools prompt, never silent Allow.
@@ -558,7 +601,7 @@ pub struct RuleSet {
 impl RuleSet {
     /// Whether a persisted rule already allows this call.
     pub fn allow(&self, tool: &str, args: &serde_json::Value, cwd: &Path) -> bool {
-        if self.tools.iter().any(|t| t == tool) {
+        if tool != "apply_patch" && self.tools.iter().any(|t| t == tool) {
             return true;
         }
         if tool == "bash"
@@ -575,6 +618,15 @@ impl RuleSet {
         {
             let full = resolve_in(cwd, &p);
             return self.paths.iter().any(|r| full == Path::new(r));
+        }
+        if tool == "apply_patch"
+            && let Some(paths) = patch_paths(args)
+            && !paths.is_empty()
+        {
+            return paths.iter().all(|p| {
+                let full = resolve_in(cwd, p);
+                self.paths.iter().any(|r| full == Path::new(r))
+            });
         }
         false
     }
@@ -659,6 +711,16 @@ pub fn save_rule(
                 let full = resolve_in(cwd, &p).display().to_string();
                 if !rules.paths.contains(&full) {
                     rules.paths.push(full);
+                }
+            }
+        }
+        "apply_patch" => {
+            if let Some(paths) = patch_paths(args) {
+                for p in paths {
+                    let full = resolve_in(cwd, &p).display().to_string();
+                    if !rules.paths.contains(&full) {
+                        rules.paths.push(full);
+                    }
                 }
             }
         }
