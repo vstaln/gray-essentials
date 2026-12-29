@@ -212,7 +212,7 @@ fn raw_manifest() -> Value {
         "tools": [{
             "name": "secret_request",
             "label": "Secret",
-            "description": "Ask the user for a secret (API key, password, token) by name. The user types it into a masked prompt in gray's terminal; you never see the value. Returns {name, status} where status is stored (saved in the keyring), session (kept for this session only) or declined. Afterwards reference it in bash commands as {{secret:NAME}}; the value is injected at run time and masked as <secret:NAME> in output. Never ask the user to paste a secret into the chat.",
+            "description": "Ask the user for a secret (API key, password, token) by name. The user types it into a masked prompt in gray's terminal; you never see the value. Returns {name, status} where status is stored (saved in the keyring), session (kept for this session only) or declined. Afterwards reference it in bash commands as {{secret:NAME}}; the value is injected at run time and masked as <secret:NAME> in output. For quoted heredocs (<<'EOF'), pass it before the heredoc (`NAME={{secret:NAME}} python3 - <<'EOF'`) and read `NAME` from the environment instead of putting {{secret:NAME}} inside the heredoc. Never ask the user to paste a secret into the chat.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -391,7 +391,58 @@ fn placeholders(command: &str) -> Vec<(usize, usize, String)> {
     out
 }
 
-fn substitute(command: &str, spots: &[(usize, usize, String)]) -> String {
+struct Heredoc {
+    delim: String,
+    quoted: bool,
+    strip_tabs: bool,
+}
+
+fn heredoc_at(command: &str, i: usize) -> Option<(Heredoc, usize)> {
+    let rest = &command[i..];
+    if !rest.starts_with("<<") || rest.starts_with("<<<") {
+        return None;
+    }
+    let mut j = i + 2;
+    let strip_tabs = command[j..].starts_with('-');
+    if strip_tabs {
+        j += 1;
+    }
+    while command[j..].starts_with([' ', '\t']) {
+        j += 1;
+    }
+    let first = command[j..].chars().next()?;
+    let (delim, quoted, end) = if first == '\'' || first == '"' {
+        let close = command[j + 1..].find(first)?;
+        (
+            command[j + 1..j + 1 + close].to_string(),
+            true,
+            j + close + 2,
+        )
+    } else {
+        let backslash = first == '\\';
+        let from = if backslash { j + 1 } else { j };
+        let len = command[from..]
+            .find(|c: char| c.is_whitespace() || ";&|<>()".contains(c))
+            .unwrap_or(command.len() - from);
+        if len == 0 {
+            return None;
+        }
+        (command[from..from + len].to_string(), backslash, from + len)
+    };
+    Some((
+        Heredoc {
+            delim,
+            quoted,
+            strip_tabs,
+        },
+        end,
+    ))
+}
+
+fn substitute(
+    command: &str,
+    spots: &[(usize, usize, String)],
+) -> (String, Vec<String>, Vec<String>) {
     #[derive(Clone, Copy, PartialEq)]
     enum Q {
         None,
@@ -401,26 +452,78 @@ fn substitute(command: &str, spots: &[(usize, usize, String)]) -> String {
     let mut out = String::with_capacity(command.len() + 32);
     let mut q = Q::None;
     let mut escaped = false;
+    let mut literal: Vec<String> = Vec::new();
+    let mut used: Vec<String> = Vec::new();
     let mut next = spots.iter().peekable();
+    let mut pending: std::collections::VecDeque<Heredoc> = std::collections::VecDeque::new();
+    let mut body: Option<Heredoc> = None;
     let mut i = 0;
     while i < command.len() {
         if let Some((start, end, name)) = next.peek().copied()
             && *start == i
         {
-            out.push_str(&match q {
-                Q::None => format!("\"${{{name}}}\""),
-                Q::Double => format!("${{{name}}}"),
-                Q::Single => format!("'\"${{{name}}}\"'"),
-            });
+            match (&body, q) {
+                (Some(h), _) if h.quoted => {
+                    literal.push(name.clone());
+                    out.push_str(&command[*start..*end]);
+                    i = *end;
+                    next.next();
+                    continue;
+                }
+                (Some(_), _) => out.push_str(&format!("${{{name}}}")),
+                (None, Q::None) => out.push_str(&format!("\"${{{name}}}\"")),
+                (None, Q::Double) => out.push_str(&format!("${{{name}}}")),
+                (None, Q::Single) => out.push_str(&format!("'\"${{{name}}}\"'")),
+            }
+            used.push(name.clone());
             i = *end;
             next.next();
             escaped = false;
+            continue;
+        }
+        if let Some(h) = &body {
+            let at_line_start = i == 0 || command.as_bytes()[i - 1] == b'\n';
+            if at_line_start {
+                let line_end = command[i..].find('\n').map_or(command.len(), |n| i + n);
+                let line = &command[i..line_end];
+                let line = if h.strip_tabs {
+                    line.trim_start_matches('\t')
+                } else {
+                    line
+                };
+                if line == h.delim {
+                    out.push_str(&command[i..line_end]);
+                    i = line_end;
+                    body = pending.pop_front();
+                    continue;
+                }
+            }
+            let c = command[i..].chars().next().unwrap_or_default();
+            out.push(c);
+            i += c.len_utf8();
             continue;
         }
         let c = command[i..].chars().next().unwrap_or_default();
         if escaped {
             escaped = false;
         } else {
+            match (q, c) {
+                (Q::None, '<') => {
+                    if let Some((h, end)) = heredoc_at(command, i) {
+                        pending.push_back(h);
+                        out.push_str(&command[i..end]);
+                        i = end;
+                        continue;
+                    }
+                }
+                (Q::None, '\n') if !pending.is_empty() => {
+                    out.push('\n');
+                    i += 1;
+                    body = pending.pop_front();
+                    continue;
+                }
+                _ => {}
+            }
             match (q, c) {
                 (Q::None | Q::Double, '\\') => escaped = true,
                 (Q::None, '\'') => q = Q::Single,
@@ -433,7 +536,11 @@ fn substitute(command: &str, spots: &[(usize, usize, String)]) -> String {
         out.push(c);
         i += c.len_utf8();
     }
-    out
+    (out, used, literal)
+}
+
+fn quoted_heredoc_deny_msg() -> String {
+    "gray-secrets blocked this command: {{secret:NAME}} inside a quoted heredoc (<<'EOF') cannot be expanded by the shell. Pass it before the heredoc (`NAME={{secret:NAME}} cmd <<'EOF'`) and read `NAME` from the environment, or use an unquoted delimiter (<<EOF).".into()
 }
 
 fn secret_tool_deny_msg() -> String {
@@ -448,6 +555,10 @@ fn invalid_name_deny_msg(bad: &str) -> String {
     format!(
         "invalid secret name {bad:?} in {{{{secret:...}}}}; use letters, digits and underscores"
     )
+}
+
+fn is_set(name: &str) -> bool {
+    state().session.contains_key(name) || store::index().contains_key(name)
 }
 
 fn deny(reason: String) -> Value {
@@ -476,9 +587,15 @@ pub fn precheck(params: &Value) -> Option<Value> {
     if spots.is_empty() {
         return None;
     }
-    let mut names: Vec<String> = spots.iter().map(|(_, _, n)| n.clone()).collect();
+    let (_, mut names, literal) = substitute(command, &spots);
+    if literal.iter().any(|n| is_set(n)) {
+        return Some(deny(quoted_heredoc_deny_msg()));
+    }
     names.sort();
     names.dedup();
+    if names.is_empty() {
+        return None;
+    }
     if let Some(bad) = names.iter().find(|n| !util::valid_name(n)) {
         return Some(deny(invalid_name_deny_msg(bad)));
     }
@@ -520,9 +637,15 @@ pub fn tool_before(params: &Value) -> Value {
     if spots.is_empty() {
         return json!({"decision": "allow"});
     }
-    let mut names: Vec<String> = spots.iter().map(|(_, _, n)| n.clone()).collect();
+    let (inner, mut names, literal) = substitute(command, &spots);
+    if literal.iter().any(|n| is_set(n)) {
+        return deny(quoted_heredoc_deny_msg());
+    }
     names.sort();
     names.dedup();
+    if names.is_empty() {
+        return json!({"decision": "allow"});
+    }
     if let Some(bad) = names.iter().find(|n| !util::valid_name(n)) {
         return deny(format!(
             "invalid secret name {bad:?} in {{{{secret:...}}}}; use letters, digits and underscores"
@@ -568,7 +691,6 @@ pub fn tool_before(params: &Value) -> Value {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "gray-essentials".into());
-    let inner = substitute(command, &spots);
     let rewritten = format!(
         "{prefix}{} exec --env {} -- bash -c {}",
         util::shell_quote(&exe),

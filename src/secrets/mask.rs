@@ -59,7 +59,7 @@ impl Masker {
                 }
             }
         }
-        pats.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        pats.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
         let mut firsts = [false; 256];
         for (p, _) in &pats {
             firsts[p[0] as usize] = true;

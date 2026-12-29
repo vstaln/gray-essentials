@@ -19,6 +19,7 @@ mod mention;
 mod notify;
 mod panel;
 mod paths;
+#[allow(dead_code)]
 mod permissions;
 mod prompt;
 mod recap;
@@ -33,6 +34,7 @@ mod state;
 mod status_command;
 mod suggest;
 mod templates;
+#[allow(dead_code)]
 mod themes;
 mod thinking;
 mod title;
@@ -74,6 +76,10 @@ const USAGE: &str = "/essentials               sessions, features, detected tool
 /skills [name|verb]   list, run, search, install and toggle agent skills\n\
 /cd [path]            reopen this chat in another folder\n\
 /scaffold [dialect]   show or pin the active per-model tool dialect";
+
+const AMBITION: &str = "Be ambitious about the outcome, conservative about complexity.";
+const CUSTOMIZE: &str = "The user can change how Gray itself looks and behaves: its colors, layout, which parts of the window are shown, shortcuts, prompt and plugins. When they ask for that, run `gray --dump-customization` and edit the files it names.";
+const CHECK_WORK: &str = "Before you finish, check the result against every requirement stated, and make scripted edits fail when they match nothing.";
 
 const PARTS: &[parts::Part] = &[
     parts::Part {
@@ -124,7 +130,7 @@ const PARTS: &[parts::Part] = &[
     parts::Part {
         name: "cd",
         default: true,
-        description: "reopen this chat in another folder",
+        description: "move this chat to another folder",
     },
     parts::Part {
         name: "diff",
@@ -145,6 +151,21 @@ const PARTS: &[parts::Part] = &[
         name: "chats",
         default: true,
         description: "list open chats by whether they need you",
+    },
+    parts::Part {
+        name: "ambition",
+        default: true,
+        description: "ask the model to aim high and keep things simple",
+    },
+    parts::Part {
+        name: "customize",
+        default: true,
+        description: "tell the model where to read how Gray can be changed",
+    },
+    parts::Part {
+        name: "check-work",
+        default: true,
+        description: "ask the model to check its work before it finishes",
     },
     parts::Part {
         name: "command-titles",
@@ -308,7 +329,7 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "/thinking",
         "hide or show reasoning text in the transcript",
     ),
-    ("cd", "/cd", "reopen this chat in another folder"),
+    ("cd", "/cd", "move this chat to another folder"),
     (
         "diff",
         "/diff",
@@ -534,7 +555,10 @@ fn manifest(parts: &parts::Parts) -> Value {
     if parts.on("secrets") || parts.on("guard") {
         hooks.push("tool/after");
     }
-    if parts.on("skills") || parts.on("secrets") {
+    if ["skills", "secrets", "ambition", "customize", "check-work"]
+        .iter()
+        .any(|part| parts.on(part))
+    {
         hooks.push("prompt/context");
     }
     let mut capabilities: Vec<&str> = Vec::new();
@@ -741,7 +765,7 @@ fn command_run(
         };
     }
     if name == "/cd" && parts.on("cd") {
-        return cd::command(params, &session_cwd(params), &argv);
+        return cd::command(host, params, &session_cwd(params), &argv);
     }
     let session = params["session"]["id"].as_str().unwrap_or("").to_string();
     let words: Vec<&str> = argv.iter().map(String::as_str).collect();
@@ -783,7 +807,7 @@ fn command_run(
         ["--pick", .., pick] => panel::pick(host, params, &session, pick),
         ["help"] => json!({"text": USAGE}),
         ["setup", rest @ ..] if parts.on("setup") => setup::command(host, rest.first().copied()),
-        ["cd", ..] if parts.on("cd") => cd::command(params, &session_cwd(params), &argv[1..]),
+        ["cd", ..] if parts.on("cd") => cd::command(host, params, &session_cwd(params), &argv[1..]),
         ["undo"] if parts.on("setup") => setup::undo(1),
         ["undo", n] if parts.on("setup") => match n.parse::<usize>() {
             Ok(n) if n > 0 => setup::undo(n),
@@ -921,18 +945,9 @@ fn tool_before(
 }
 
 fn merge_after(mut base: Value, next: Value) -> Value {
-    let Some(add) = next.get("content").and_then(Value::as_str) else {
-        return base;
-    };
-    if add.is_empty() {
-        return base;
+    if let (Some(base), Value::Object(next)) = (base.as_object_mut(), next) {
+        base.extend(next);
     }
-    let joined = format!(
-        "{}{}",
-        base.get("content").and_then(Value::as_str).unwrap_or(""),
-        add
-    );
-    base["content"] = json!(joined);
     base
 }
 
@@ -974,15 +989,25 @@ fn handle(
         "tool/after" => {
             let mut result = json!({});
             if enabled.on("guard") {
-                result = merge_after(result, guard::tool_after(params));
+                result = guard::tool_after(params);
             }
             if enabled.on("secrets") {
-                result = merge_after(result, secrets::tool_after(params));
+                let seen = merge_after(params.clone(), result.clone());
+                result = merge_after(result, secrets::tool_after(&seen));
             }
             json!({"id": id, "result": result})
         }
         "prompt/context" => {
             let mut texts = Vec::new();
+            for (part, text) in [
+                ("ambition", AMBITION),
+                ("customize", CUSTOMIZE),
+                ("check-work", CHECK_WORK),
+            ] {
+                if enabled.on(part) {
+                    texts.push(text.to_string());
+                }
+            }
             if enabled.on("secrets") {
                 let guidance = secrets::prompt_context();
                 if !guidance.is_empty() {
@@ -1040,6 +1065,7 @@ fn sidecar(enabled: Arc<parts::Parts>) {
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
+        workers.retain(|w| !w.is_finished());
         let Ok(v) = serde_json::from_str::<Value>(&line) else {
             continue;
         };

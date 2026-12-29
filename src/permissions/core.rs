@@ -550,8 +550,8 @@ pub fn is_print_argv(argv: &[String]) -> bool {
 }
 
 /// Whether the gray host that spawned this plugin is headless. Linux reads
-/// the parent's argv from /proc; elsewhere this is `false`, so the gate keeps
-/// failing closed.
+/// the parent's argv from /proc; elsewhere this is `false` and only the host's
+/// `session_start` event says so.
 pub fn host_is_headless() -> bool {
     #[cfg(target_os = "linux")]
     {
