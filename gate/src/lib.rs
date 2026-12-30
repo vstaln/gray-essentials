@@ -130,33 +130,19 @@ pub fn manifest() -> Value {
             .entry(name.clone())
             .or_insert_with(|| json!([]));
     }
-    let parts_on = |part: &str| activation::part_on(part);
-    let mut hooks: Vec<&str> = Vec::new();
-    if parts_on("permissions") {
-        hooks.push("session_start");
-    }
-    if parts_on("permissions") || parts_on("secrets") {
-        hooks.push("agent/before_start");
-        hooks.push("turn_end");
-    }
-    if parts_on("permissions") || parts_on("secrets") || parts_on("guard") {
-        hooks.push("tool/before");
-    }
-    if parts_on("secrets") || parts_on("guard") {
-        hooks.push("tool/after");
-    }
-    if parts_on("secrets") {
-        hooks.push("prompt/context");
-    }
+    let hooks = vec![
+        "session_start",
+        "agent/before_start",
+        "turn_end",
+        "tool/before",
+        "tool/after",
+        "prompt/context",
+    ];
     let mut capabilities: Vec<&str> = Vec::new();
-    if on.permissions || on.secrets {
+    if activation::gate_owns() {
         capabilities.push("host.ask");
     }
-    let required_hooks: Vec<&str> = if parts_on("secrets") || parts_on("guard") {
-        vec!["tool/after"]
-    } else {
-        Vec::new()
-    };
+    let required_hooks = vec!["tool/after"];
     let parts: Vec<Value> = PART_DESCRIPTIONS
         .iter()
         .map(|(name, default, description)| {
