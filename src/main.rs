@@ -439,16 +439,15 @@ fn setting_rows(parts: &parts::Parts) -> Value {
     )
 }
 
-fn fallback(parts: &parts::Parts, owned: activation::Owned) -> Enabled {
+fn fallback(parts: &parts::Parts, gate_owns: bool) -> Enabled {
     Enabled {
-        permissions: parts.on("permissions") && !owned.permissions,
-        secrets: parts.on("secrets") && !owned.secrets,
-        guard: parts.on("guard") && !owned.guard,
+        permissions: parts.on("permissions") && !gate_owns,
+        secrets: parts.on("secrets") && !gate_owns,
+        guard: parts.on("guard") && !gate_owns,
     }
 }
 
 fn manifest(parts: &parts::Parts) -> Value {
-    activation::reconcile_gate();
     let gate_owns = activation::gate_owns();
     let prompts = if parts.on("templates") {
         templates::list()
@@ -1011,31 +1010,11 @@ fn turn(session: &str, running: bool, enabled: &parts::Parts) {
     }
 }
 
-fn self_heal(host: &Host, enabled: &parts::Parts) {
-    let path = activation::essentials_cache_path();
-    let cached = std::fs::read(&path)
-        .ok()
-        .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok());
-    let live = manifest(enabled);
-    if cached.as_ref() == Some(&live) {
-        return;
-    }
-    let commands = cached
-        .as_ref()
-        .is_some_and(|c| c.get("commands") != live.get("commands"));
-    let _ = paths::write_atomic(&path, &format!("{live}\n"));
-    if commands {
-        host.announce("host/commands_changed");
-    }
-}
-
 fn sidecar(enabled: Arc<parts::Parts>) {
     settings::migrate();
-    let owned = activation::owned();
-    let on = fallback(&enabled, owned);
+    let on = fallback(&enabled, activation::gate_owns());
     essentials_gate::init(on);
     let host = Arc::new(Host::new());
-    self_heal(&host, &enabled);
     let vim_state = Arc::new(Mutex::new(VimState::default()));
     let gate = Arc::new(essentials_gate::permissions::new_gate());
     let mut workers: Vec<std::thread::JoinHandle<()>> = Vec::new();

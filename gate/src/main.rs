@@ -88,19 +88,7 @@ fn handle(
     }
 }
 
-fn self_heal() {
-    let live = essentials_gate::manifest();
-    let path = essentials_common::activation::cache_path();
-    let cached = std::fs::read(&path)
-        .ok()
-        .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok());
-    if cached.as_ref() != Some(&live) {
-        let _ = essentials_common::paths::write_atomic(&path, &format!("{live}\n"));
-    }
-}
-
 fn sidecar() {
-    self_heal();
     let on = Enabled::active();
     essentials_gate::init(on);
     let host = Arc::new(Host::new());
