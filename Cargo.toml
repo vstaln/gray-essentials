@@ -1,6 +1,6 @@
 [package]
 name = "gray-essentials"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 license = "MIT"
 description = "Gray essentials: UX bundle, vim mode, themes, permissions, questions, secrets, skills, setup, and updates"
@@ -10,10 +10,11 @@ name = "gray-essentials"
 path = "src/main.rs"
 
 [workspace]
-members = ["common"]
+members = ["common", "gate"]
 
 [dependencies]
 essentials-common = { path = "common" }
+essentials-gate = { path = "gate" }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 fancy-regex = "0.14"

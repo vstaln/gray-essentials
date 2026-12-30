@@ -1,3 +1,4 @@
+pub mod activation;
 pub mod chats;
 pub mod host;
 pub mod lock;

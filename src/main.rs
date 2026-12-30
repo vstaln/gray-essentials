@@ -8,7 +8,6 @@ mod diff;
 mod export;
 mod fork;
 mod git;
-mod guard;
 mod handoff;
 mod hotkeys;
 mod intro;
@@ -17,12 +16,9 @@ mod links;
 mod mention;
 mod notify;
 mod panel;
-#[allow(dead_code)]
-mod permissions;
 mod prompt;
 mod recap;
 mod scaffold;
-mod secrets;
 mod sessions;
 mod setup;
 mod skills;
@@ -46,8 +42,10 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
+use essentials_common::activation;
 pub use essentials_common::{host, parts, paths, settings};
 
+use essentials_gate::Enabled;
 use host::Host;
 use vim::{Press, State as VimState};
 
@@ -441,7 +439,17 @@ fn setting_rows(parts: &parts::Parts) -> Value {
     )
 }
 
+fn fallback(parts: &parts::Parts, owned: activation::Owned) -> Enabled {
+    Enabled {
+        permissions: parts.on("permissions") && !owned.permissions,
+        secrets: parts.on("secrets") && !owned.secrets,
+        guard: parts.on("guard") && !owned.guard,
+    }
+}
+
 fn manifest(parts: &parts::Parts) -> Value {
+    activation::reconcile_gate();
+    let gate_owns = activation::gate_owns();
     let prompts = if parts.on("templates") {
         templates::list()
     } else {
@@ -450,6 +458,9 @@ fn manifest(parts: &parts::Parts) -> Value {
     let mut commands: Vec<String> = Vec::new();
     let mut descriptions = serde_json::Map::new();
     for (part, name, description) in COMMANDS {
+        if (*part == "permissions" || *part == "secrets") && gate_owns {
+            continue;
+        }
         if parts.on(part) {
             commands.push((*name).to_string());
             descriptions.insert((*name).to_string(), json!(description));
@@ -457,12 +468,18 @@ fn manifest(parts: &parts::Parts) -> Value {
     }
     let mut turn_local = serde_json::Map::new();
     for (part, name, scopes) in TURN_LOCAL {
+        if (*part == "permissions" || *part == "secrets") && gate_owns {
+            continue;
+        }
         if parts.on(part) {
             turn_local.insert((*name).to_string(), json!(scopes));
         }
     }
     let mut command_completions = serde_json::Map::new();
     for (part, name, words) in COMMAND_COMPLETIONS {
+        if (*part == "permissions" || *part == "secrets") && gate_owns {
+            continue;
+        }
         if parts.on(part) {
             command_completions.insert((*name).to_string(), json!(words));
         }
@@ -506,7 +523,7 @@ fn manifest(parts: &parts::Parts) -> Value {
     }
     let mut tools: Vec<Value> = Vec::new();
     if parts.on("secrets") {
-        tools.push(secrets::tool_def());
+        tools.push(essentials_gate::secrets::tool_def());
     }
     if parts.on("skills") {
         tools.extend(skills::tool_defs());
@@ -552,9 +569,10 @@ fn manifest(parts: &parts::Parts) -> Value {
     if parts.on("secrets") || parts.on("guard") {
         hooks.push("tool/after");
     }
-    if ["skills", "secrets", "ambition", "customize", "check-work"]
-        .iter()
-        .any(|part| parts.on(part))
+    if parts.on("secrets")
+        || ["skills", "ambition", "customize", "check-work"]
+            .iter()
+            .any(|part| parts.on(part))
     {
         hooks.push("prompt/context");
     }
@@ -599,12 +617,10 @@ fn manifest(parts: &parts::Parts) -> Value {
     if parts.on("setup") {
         capabilities.push("plugins.manage");
     }
-    if parts.on("permissions")
-        || parts.on("secrets")
+    if ((parts.on("permissions") || parts.on("secrets")) && !gate_owns)
         || parts.on("export")
         || parts.on("setup")
         || parts.on("update")
-        || parts.on("secrets")
     {
         capabilities.push("host.ask");
     }
@@ -709,7 +725,7 @@ fn session_cwd(params: &Value) -> std::path::PathBuf {
 
 fn command_run(
     host: &Arc<Host>,
-    gate: &permissions::ApprovalGate,
+    gate: &essentials_gate::permissions::ApprovalGate,
     params: &Value,
     parts: &parts::Parts,
 ) -> Value {
@@ -729,8 +745,8 @@ fn command_run(
     if (name == "/theme" || name == "/palettes") && parts.on("themes") {
         return themes::command(host, name, &argv);
     }
-    if permissions::COMMANDS.contains(&name) && parts.on("permissions") {
-        return permissions::command(name, gate, &argv);
+    if parts.on("permissions") && essentials_gate::permissions::COMMANDS.contains(&name) {
+        return essentials_gate::permissions::command(name, gate, &argv);
     }
     if name == "/diff" && parts.on("diff") {
         return diff::command(&session_cwd(params), &argv);
@@ -742,7 +758,7 @@ fn command_run(
         return worktree::command(params, &session_cwd(params), &argv);
     }
     if name == "/secrets" && parts.on("secrets") {
-        return secrets::command(host, &argv);
+        return essentials_gate::secrets::command(host, &argv);
     }
     if name == skills::COMMAND && parts.on("skills") {
         return skills::command(params);
@@ -823,10 +839,8 @@ fn command_run(
     }
 }
 
-fn on_event(host: &Arc<Host>, params: &Value, parts: &parts::Parts) {
-    if parts.on("permissions") {
-        permissions::note_host_event(params);
-    }
+fn on_event(host: &Arc<Host>, params: &Value, parts: &parts::Parts, on: Enabled) {
+    essentials_gate::note_host_event(params, on);
     match params.get("type").and_then(Value::as_str) {
         Some("session_start") => {
             if parts.on("status-command") {
@@ -897,65 +911,22 @@ fn on_event(host: &Arc<Host>, params: &Value, parts: &parts::Parts) {
 
 fn tool_before(
     host: &Host,
-    gate: &permissions::ApprovalGate,
+    gate: &essentials_gate::permissions::ApprovalGate,
     params: &Value,
-    parts: &parts::Parts,
+    on: Enabled,
 ) -> Value {
-    if parts.on("guard") {
-        let verdict = guard::tool_before(params);
-        if verdict.get("decision").and_then(Value::as_str) == Some("deny") {
-            return verdict;
-        }
-    }
-    if parts.on("secrets")
-        && let Some(denied) = secrets::precheck(params)
-    {
-        return denied;
-    }
-    if !parts.on("permissions") {
-        return if parts.on("secrets") {
-            secrets::tool_before(params)
-        } else {
-            json!({"decision": "allow"})
-        };
-    }
-    let verdict = permissions::tool_before(host, gate, params);
-    if !parts.on("secrets") {
-        return verdict;
-    }
-    match verdict.get("decision").and_then(Value::as_str) {
-        Some("allow") => secrets::tool_before(params),
-        Some("modify") => {
-            let mut modified = params.clone();
-            if let Some(args) = verdict.get("args") {
-                modified["args"] = args.clone();
-            }
-            let after = secrets::tool_before(&modified);
-            if after.get("decision").and_then(Value::as_str) == Some("allow") {
-                verdict
-            } else {
-                after
-            }
-        }
-        _ => verdict,
-    }
-}
-
-fn merge_after(mut base: Value, next: Value) -> Value {
-    if let (Some(base), Value::Object(next)) = (base.as_object_mut(), next) {
-        base.extend(next);
-    }
-    base
+    essentials_gate::tool_before(host, gate, params, on)
 }
 
 fn handle(
     host: &Arc<Host>,
     vim_state: &Mutex<VimState>,
-    gate: &permissions::ApprovalGate,
+    gate: &essentials_gate::permissions::ApprovalGate,
     id: Value,
     method: &str,
     params: &Value,
     enabled: &parts::Parts,
+    on: Enabled,
 ) -> Value {
     chats::enter(params);
     match method {
@@ -967,8 +938,8 @@ fn handle(
         }
         "plugin/tools" => {
             let mut tools: Vec<Value> = Vec::new();
-            if enabled.on("secrets") {
-                tools.push(secrets::tool_def());
+            if on.secrets {
+                tools.push(essentials_gate::secrets::tool_def());
             }
             if enabled.on("skills") {
                 tools.extend(skills::tool_defs());
@@ -982,18 +953,8 @@ fn handle(
         "agent/before_start" => json!({"id": id, "result": {}}),
         "input/key" => json!({"id": id, "result": input_key(vim_state, params, enabled)}),
         "input/mention" => json!({"id": id, "result": mention::list(params)}),
-        "tool/before" => json!({"id": id, "result": tool_before(host, gate, params, enabled)}),
-        "tool/after" => {
-            let mut result = json!({});
-            if enabled.on("guard") {
-                result = guard::tool_after(params);
-            }
-            if enabled.on("secrets") {
-                let seen = merge_after(params.clone(), result.clone());
-                result = merge_after(result, secrets::tool_after(&seen));
-            }
-            json!({"id": id, "result": result})
-        }
+        "tool/before" => json!({"id": id, "result": tool_before(host, gate, params, on)}),
+        "tool/after" => json!({"id": id, "result": essentials_gate::tool_after(params, on)}),
         "prompt/context" => {
             let mut texts = Vec::new();
             for (part, text) in [
@@ -1005,8 +966,8 @@ fn handle(
                     texts.push(text.to_string());
                 }
             }
-            if enabled.on("secrets") {
-                let guidance = secrets::prompt_context();
+            if on.secrets {
+                let guidance = essentials_gate::prompt_context(on);
                 if !guidance.is_empty() {
                     texts.push(guidance);
                 }
@@ -1023,8 +984,8 @@ fn handle(
         }
         "tool/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-            let result = if name == secrets::TOOL_NAME && enabled.on("secrets") {
-                secrets::tool_call(host, params)
+            let result = if let Some(result) = essentials_gate::tool_call(host, params, on) {
+                result
             } else if skills::TOOLS.contains(&name) && enabled.on("skills") {
                 skills::tool_call(name, params)
             } else if scaffold::is_tool(name) && enabled.on("scaffold") {
@@ -1050,14 +1011,33 @@ fn turn(session: &str, running: bool, enabled: &parts::Parts) {
     }
 }
 
+fn self_heal(host: &Host, enabled: &parts::Parts) {
+    let path = activation::essentials_cache_path();
+    let cached = std::fs::read(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok());
+    let live = manifest(enabled);
+    if cached.as_ref() == Some(&live) {
+        return;
+    }
+    let commands = cached
+        .as_ref()
+        .is_some_and(|c| c.get("commands") != live.get("commands"));
+    let _ = paths::write_atomic(&path, &format!("{live}\n"));
+    if commands {
+        host.announce("host/commands_changed");
+    }
+}
+
 fn sidecar(enabled: Arc<parts::Parts>) {
     settings::migrate();
-    if enabled.on("secrets") {
-        secrets::init();
-    }
+    let owned = activation::owned();
+    let on = fallback(&enabled, owned);
+    essentials_gate::init(on);
     let host = Arc::new(Host::new());
+    self_heal(&host, &enabled);
     let vim_state = Arc::new(Mutex::new(VimState::default()));
-    let gate = Arc::new(permissions::new_gate());
+    let gate = Arc::new(essentials_gate::permissions::new_gate());
     let mut workers: Vec<std::thread::JoinHandle<()>> = Vec::new();
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {
@@ -1070,7 +1050,7 @@ fn sidecar(enabled: Arc<parts::Parts>) {
         if method == "plugin/shutdown" {
             keep_awake::release();
             chats::shutdown();
-            secrets::cleanup();
+            essentials_gate::cleanup(on);
             if let Some(id) = v.get("id").cloned() {
                 host.write(&json!({"id": id, "result": {}}));
             }
@@ -1096,7 +1076,7 @@ fn sidecar(enabled: Arc<parts::Parts>) {
                 let host = host.clone();
                 let enabled = Arc::clone(&enabled);
                 workers.push(std::thread::spawn(move || {
-                    on_event(&host, &params, &enabled)
+                    on_event(&host, &params, &enabled, on)
                 }));
             }
             continue;
@@ -1107,7 +1087,7 @@ fn sidecar(enabled: Arc<parts::Parts>) {
         let gate = gate.clone();
         let enabled = Arc::clone(&enabled);
         workers.push(std::thread::spawn(move || {
-            let reply = handle(&host, &vim_state, &gate, id, &method, &params, &enabled);
+            let reply = handle(&host, &vim_state, &gate, id, &method, &params, &enabled, on);
             host.write(&reply);
         }));
     }
@@ -1117,7 +1097,7 @@ fn sidecar(enabled: Arc<parts::Parts>) {
     for w in workers {
         let _ = w.join();
     }
-    secrets::cleanup();
+    essentials_gate::cleanup(on);
 }
 
 fn main() {
@@ -1189,12 +1169,12 @@ fn main() {
             )
         }
         Some("secrets") if disabled("secrets") => println!("secrets is off in this install"),
-        Some("secrets") => std::process::exit(secrets::run_cli(&args[1..])),
+        Some("secrets") => std::process::exit(essentials_gate::cli(&args[1..])),
         Some("set" | "rm" | "list" | "exec" | "elevate-setup" | "reap") if disabled("secrets") => {
             println!("secrets is off in this install")
         }
         Some("set" | "rm" | "list" | "exec" | "elevate-setup" | "reap") => {
-            std::process::exit(secrets::run_cli(&args))
+            std::process::exit(essentials_gate::cli(&args))
         }
         Some(_) => println!("{USAGE}"),
         None if std::io::stdin().is_terminal() => {

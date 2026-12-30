@@ -1,0 +1,22 @@
+[package]
+name = "essentials-gate"
+version = "0.8.0"
+edition = "2024"
+license = "MIT"
+description = "Gray essentials gate: permissions, secrets and guard as their own plugin"
+
+[[bin]]
+name = "essentials-gate"
+path = "src/main.rs"
+
+[dependencies]
+essentials-common = { path = "../common" }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+fancy-regex = "0.14"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[dev-dependencies]
+tempfile = "3"

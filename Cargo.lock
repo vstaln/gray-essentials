@@ -191,10 +191,24 @@ dependencies = [
 
 [[package]]
 name = "essentials-common"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "libc",
  "serde_json",
+]
+
+[[package]]
+name = "essentials-gate"
+version = "0.8.0"
+dependencies = [
+ "chrono",
+ "essentials-common",
+ "fancy-regex",
+ "libc",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -290,11 +304,12 @@ dependencies = [
 
 [[package]]
 name = "gray-essentials"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "chrono",
  "crossterm",
  "essentials-common",
+ "essentials-gate",
  "fancy-regex",
  "ignore",
  "image",

@@ -1,7 +1,5 @@
 use essentials_common::scaffold::{fs, patch};
 
-pub use essentials_common::scaffold::{clean_path, patch_added_sections, patch_paths};
-
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
