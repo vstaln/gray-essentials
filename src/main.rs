@@ -10,7 +10,6 @@ mod fork;
 mod git;
 mod guard;
 mod handoff;
-mod host;
 mod hotkeys;
 mod intro;
 mod keep_awake;
@@ -18,7 +17,6 @@ mod links;
 mod mention;
 mod notify;
 mod panel;
-mod paths;
 #[allow(dead_code)]
 mod permissions;
 mod prompt;
@@ -26,7 +24,6 @@ mod recap;
 mod scaffold;
 mod secrets;
 mod sessions;
-mod settings;
 mod setup;
 mod skills;
 mod sources;
@@ -49,10 +46,10 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
+pub use essentials_common::{host, parts, paths, settings};
+
 use host::Host;
 use vim::{Press, State as VimState};
-
-mod parts;
 
 pub const PLUGIN_NAME: &str = "essentials";
 pub const PROTOCOL: &str = "1.2";

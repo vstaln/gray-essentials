@@ -182,19 +182,51 @@ pub fn panel_rows() -> Vec<PanelRow> {
         .collect()
 }
 
+fn lock() -> std::io::Result<crate::lock::Lock> {
+    crate::lock::hold(
+        &paths::gray_home()
+            .join("plugin-settings")
+            .join(".essentials.lock"),
+    )
+}
+
+fn current(values: &serde_json::Map<String, Value>, row: &Row) -> Value {
+    match &row.kind {
+        Kind::Bool(default) => match values.get(row.key) {
+            Some(Value::Bool(b)) => Value::Bool(*b),
+            _ => Value::Bool(*default),
+        },
+        Kind::Choice(..) | Kind::Timer(..) => match values.get(row.key) {
+            Some(Value::String(s)) => Value::String(s.clone()),
+            _ => Value::String(
+                row.kind
+                    .choices()
+                    .map(|(_, default)| default.to_string())
+                    .unwrap_or_default(),
+            ),
+        },
+    }
+}
+
 pub fn step(key: &str) -> std::io::Result<()> {
     let Some(row) = declare(key) else {
         return Err(std::io::Error::other(format!("unknown setting {key:?}")));
     };
+    let _lock = lock()?;
+    let mut values = stored_all();
     let next = match &row.kind {
-        Kind::Bool(_) => Value::Bool(!on(key)),
+        Kind::Bool(_) => Value::Bool(!matches!(current(&values, row), Value::Bool(true))),
         Kind::Choice(choices, _) | Kind::Timer(_, choices, _) => {
-            let cur = choice(key);
+            let cur = match current(&values, row) {
+                Value::String(s) => s,
+                _ => String::new(),
+            };
             let i = choices.iter().position(|c| *c == cur).map_or(0, |i| i + 1);
             Value::String(choices[i % choices.len()].to_string())
         }
     };
-    write_value(key, next)
+    values.insert(key.to_string(), next);
+    write_all(values)
 }
 
 pub fn set_choice(key: &str, value: &str) -> std::io::Result<()> {
@@ -215,6 +247,7 @@ pub fn set_choice(key: &str, value: &str) -> std::io::Result<()> {
 }
 
 fn write_value(key: &str, value: Value) -> std::io::Result<()> {
+    let _lock = lock()?;
     let mut values = stored_all();
     values.insert(key.to_string(), value);
     write_all(values)
@@ -258,6 +291,7 @@ pub fn choice(key: &str) -> String {
 }
 
 pub fn migrate() {
+    let Ok(_lock) = lock() else { return };
     let mut values = stored_all();
     let before = values.len();
     let mut off = false;

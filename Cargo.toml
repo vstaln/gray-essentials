@@ -9,7 +9,11 @@ description = "Gray essentials: UX bundle, vim mode, themes, permissions, questi
 name = "gray-essentials"
 path = "src/main.rs"
 
+[workspace]
+members = ["common"]
+
 [dependencies]
+essentials-common = { path = "common" }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 fancy-regex = "0.14"

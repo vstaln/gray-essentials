@@ -1,0 +1,10 @@
+[package]
+name = "essentials-common"
+version = "0.7.0"
+edition = "2024"
+license = "MIT"
+description = "Shared host, paths, settings, parts and chats for the essentials plugins"
+
+[dependencies]
+libc = "0.2"
+serde_json = "1"

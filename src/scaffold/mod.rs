@@ -1,5 +1,6 @@
-mod fs;
-mod patch;
+use essentials_common::scaffold::{fs, patch};
+
+pub use essentials_common::scaffold::{clean_path, patch_added_sections, patch_paths};
 
 use std::path::{Path, PathBuf};
 
@@ -68,18 +69,6 @@ fn is_o_series(leaf: &str) -> bool {
     ["o1", "o3", "o4"].iter().any(|p| {
         leaf == *p || leaf.starts_with(&format!("{p}-")) || leaf.starts_with(&format!("{p}."))
     })
-}
-
-pub fn clean_path(path: &Path) -> PathBuf {
-    fs::clean_path(path)
-}
-
-pub fn patch_paths(input: &str) -> Result<Vec<String>, String> {
-    patch::patch_paths(input)
-}
-
-pub fn patch_added_sections(input: &str) -> Result<Vec<(String, String)>, String> {
-    patch::added_sections(input)
 }
 
 pub fn detect_family(session: &Value) -> Family {
