@@ -187,7 +187,12 @@ impl State {
 pub const TOOL_NAME: &str = "secret_request";
 
 pub fn prompt_context() -> String {
-    let names: Vec<String> = store::index().keys().cloned().collect();
+    let mut names: Vec<String> = store::index().keys().cloned().collect();
+    for name in state().session.keys() {
+        if !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
     let stored = if names.is_empty() {
         "No secrets are stored yet.".to_string()
     } else {
