@@ -23,3 +23,4 @@ for path in map(os.path.abspath, sys.argv[1:]):
         runs = [r for r in runs if len(r) == len(ask) + 1]
         if runs: print("  ", ask, "ms:", [round(statistics.median(c), 1) for c in zip(*runs)], "(last is MB of memory)")
     m = [time.perf_counter() for _ in [0]]; subprocess.run([path, "manifest"], stdout=subprocess.DEVNULL); print("   manifest command ms:", round((time.perf_counter() - m[0]) * 1000, 1))
+# 2
