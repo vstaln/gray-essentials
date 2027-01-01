@@ -1,8 +1,4 @@
-//! Memory as a part of Essentials: `gray-essentials memory`.
 //!
-//! Without arguments it is the process `hub.rs` talks to: `prompt/context`
-//! serves the per-session frozen snapshot and `command/run` carries
-//! `/memory …`. With them it is the `gray memory …` command line.
 //!
 //! The former gray-learn lives in `mods/learn.rs` as a part that is off unless
 //! switched on. It keeps its tools, `/learn`, `/harness` and `~/.gray/harness/`
@@ -356,12 +352,10 @@ fn sidecar_loop() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// What the part declares to Gray, with the parts people have switched on.
 pub fn manifest_now() -> serde_json::Value {
     manifest(&parts::Parts::load("essentials", PARTS))
 }
 
-/// `gray-essentials memory …`
 pub fn run(args: Vec<String>) {
     if args.first().map(String::as_str) == Some("manifest") {
         println!("{}", manifest_now());
