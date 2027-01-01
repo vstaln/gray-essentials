@@ -1,6 +1,6 @@
 [package]
 name = "gray-essentials"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 license = "MIT"
 description = "Gray essentials: UX bundle, vim mode, themes, permissions, questions, secrets, skills, setup, and updates"
@@ -23,6 +23,7 @@ gray-context = { path = "parts/context" }
 gray-session = { path = "parts/session" }
 gray-prompt = { path = "parts/prompt" }
 gray-tasks = { path = "parts/tasks" }
+gray-search = { path = "parts/search" }
 gray-part = { path = "parts/kit" }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
