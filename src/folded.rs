@@ -17,6 +17,16 @@ pub struct Folded {
 
 pub const ALL: &[Folded] = &[
     Folded {
+        name: "search",
+        words: &["browse", "searchapi", "web"],
+        default: true,
+        description: "look things up on the web",
+        leads: true,
+        manifest: gray_search::manifest_now,
+        main: gray_search::run,
+        idle: || false,
+    },
+    Folded {
         name: "tasks",
         words: &[
             "todo",
