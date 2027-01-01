@@ -29,6 +29,16 @@ pub struct Folded {
 
 pub const ALL: &[Folded] = &[
     Folded {
+        name: "prompt",
+        words: &["custom", "snippets", "snip"],
+        default: false,
+        description: "",
+        leads: false,
+        manifest: gray_prompt::manifest_now,
+        main: gray_prompt::run,
+        idle: || false,
+    },
+    Folded {
         name: "session",
         words: &["bookmark", "share"],
         default: false,
