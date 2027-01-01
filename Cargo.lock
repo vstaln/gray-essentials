@@ -792,6 +792,7 @@ dependencies = [
  "gray-mcp",
  "gray-memory",
  "gray-part",
+ "gray-prompt",
  "gray-recall",
  "gray-session",
  "ignore",
@@ -849,6 +850,13 @@ dependencies = [
 [[package]]
 name = "gray-part"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "gray-prompt"
+version = "0.4.0"
 dependencies = [
  "serde_json",
 ]
