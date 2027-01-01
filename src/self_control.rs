@@ -14,7 +14,7 @@ model <id> [effort]     use another model in this chat\n\
 effort <level>          think more or less in this chat\n\
 compact                 replace the older part of this chat with a summary\n\
 fresh                   keep only your note and drop the rest from what you read\n\
-back                    undo your work since the user's last message, files included, and start it again\n\
+back                    undo your work since the user's last message and start it again; files come back only in a git folder\n\
 plugins                 the installed plugins and the parts of essentials\n\
 on <name>               switch a plugin on, or a part as essentials/<part>; the user is asked\n\
 off <name>              switch it off; the user is asked\n\
