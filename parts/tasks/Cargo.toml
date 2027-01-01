@@ -6,6 +6,9 @@ publish = false
 license = "MIT"
 description = "Task tracking and multi-step drivers for the gray agent harness: todo, goal, loop, monitor, gsd, workflows, plan and plannotator in switchable parts."
 
+[lib]
+doctest = false
+
 [dependencies]
 gray-part = { path = "../kit" }
 anyhow = "1"

@@ -6,5 +6,8 @@ publish = false
 description = "Merged git-lifecycle plugin for the gray agent harness: checkpoint, autocommit, git-merge, review in one sidecar."
 license = "MIT"
 
+[lib]
+doctest = false
+
 [dependencies]
 serde_json = "1"

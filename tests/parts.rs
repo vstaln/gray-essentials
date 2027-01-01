@@ -82,7 +82,7 @@ impl Gray {
                     .rsplit(')')
                     .next()
                     .and_then(|r| r.split_whitespace().nth(1));
-                parent == Some(&me) && cmd.contains("gray-essentials\0")
+                parent == Some(&me) && cmd.contains("gray-essentials\0m")
             })
             .collect()
     }

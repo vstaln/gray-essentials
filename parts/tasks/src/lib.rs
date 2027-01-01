@@ -36,6 +36,9 @@ mod todo;
 #[path = "mods/workflows.rs"]
 mod workflows;
 
+#[cfg(test)]
+static TEST_HOME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 const PARTS: &[parts::Part] = &[
     parts::Part {
         name: "todo",

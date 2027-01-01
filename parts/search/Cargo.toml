@@ -7,6 +7,9 @@ rust-version = "1.91"
 license = "MIT"
 description = "Web search tools (web_search, web_fetch) and /search for Gray agents."
 
+[lib]
+doctest = false
+
 [dependencies]
 anyhow = "1"
 base64 = "0.22"

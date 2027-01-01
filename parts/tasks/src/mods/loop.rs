@@ -2339,8 +2339,7 @@ mod tests {
     /// Point state_path at a scratch GRAY_HOME for the duration of `f`.
     /// Env vars are process-global; tests touching them must serialize.
     fn with_home<T>(tag: &str, f: impl FnOnce(&std::path::Path) -> T) -> T {
-        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = crate::TEST_HOME.lock().unwrap_or_else(|e| e.into_inner());
         let home = std::env::temp_dir().join(format!("grayloop-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         unsafe { std::env::set_var("GRAY_HOME", &home) };

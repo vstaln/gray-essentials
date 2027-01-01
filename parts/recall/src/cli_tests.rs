@@ -173,7 +173,7 @@ fn errors_carry_their_exit_codes() {
         (&["x", "--since", "soon"], 2, "recall: bad date"),
         (&["x", "-p", "nope"], 3, "recall: no project matches 'nope'"),
         (&["show", "zzz:1"], 3, "recall: no session matches"),
-        (&["show", "nocolon"], 2, "recall: bad id"),
+        (&["show", "no colon"], 2, "recall: bad id"),
         (&["x", "--limit", "many"], 2, "invalid value"),
         (&["sso", "-cookie"], 2, "unexpected argument"),
     ];

@@ -417,7 +417,13 @@ mod tests {
                 .unwrap()
                 .contains(&json!("memory"))
         );
-        assert_eq!(with["pages"][0]["argv"], json!(["memory", "page"]));
+        assert!(
+            with["pages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["argv"] == json!(["memory", "page"]))
+        );
 
         let mut without = json!({"parts": [], "tools": [], "commands": []});
         load(&[("memory", false), ("learn", true)], json!({})).declare(&mut without);

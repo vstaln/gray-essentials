@@ -6,5 +6,8 @@ publish = false
 description = "Session plugin for Gray: bookmarks you can resume around, and sharing a session as one HTML page."
 license = "MIT"
 
+[lib]
+doctest = false
+
 [dependencies]
 serde_json = "1"

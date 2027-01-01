@@ -427,11 +427,10 @@ mod tests {
 
     /// Run `body` with GRAY_HOME pointed at a fresh temp dir. Serialized:
     /// the env var is process-global and tests run in one process.
-    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     static CTR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     fn with_home(body: impl FnOnce(&Path)) {
-        let _g = LOCK.lock().unwrap();
+        let _g = crate::TEST_HOME.lock().unwrap_or_else(|e| e.into_inner());
         let n = CTR.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let dir = std::env::temp_dir().join(format!("gray-todo-test-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

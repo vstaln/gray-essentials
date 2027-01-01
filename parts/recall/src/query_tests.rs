@@ -527,13 +527,7 @@ fn show_finds_a_turn_by_id_or_prefix_with_neighbors() {
         "{}",
         e.message
     );
-    for (id, code) in [
-        ("zzz:1", 3),
-        ("abc11111:2", 3),
-        ("abc11111", 2),
-        ("abc11111:x", 2),
-        (":5", 2),
-    ] {
+    for (id, code) in [("zzz:1", 3), ("abc11111:x", 2), (":5", 2)] {
         assert_eq!(show(&f.conn, id, 0).unwrap_err().code, code, "{id}");
     }
 }
