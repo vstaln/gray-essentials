@@ -29,6 +29,28 @@ pub struct Folded {
 
 pub const ALL: &[Folded] = &[
     Folded {
+        name: "tasks",
+        words: &[
+            "todo",
+            "goal",
+            "loop",
+            "monitor",
+            "gsd",
+            "workflows",
+            "plan",
+            "plannotator",
+            "orchestrate",
+            "audit-run",
+            "widget",
+        ],
+        default: false,
+        description: "",
+        leads: false,
+        manifest: gray_tasks::manifest_now,
+        main: gray_tasks::run,
+        idle: || false,
+    },
+    Folded {
         name: "prompt",
         words: &["custom", "snippets", "snip"],
         default: false,
