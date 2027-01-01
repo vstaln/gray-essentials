@@ -14,7 +14,7 @@ def once(path, home, ask):
     rss = [l for l in open(f"/proc/{p.pid}/status") if l.startswith("VmRSS")][0].split()[1]
     p.stdin.write(b'{"method":"plugin/shutdown","params":{}}\n'); p.stdin.close(); p.wait()
     return at + [int(rss) / 1024]
-for path in sys.argv[1:]:
+for path in map(os.path.abspath, sys.argv[1:]):
     data = open(path, "rb").read()
     print(f"{os.path.basename(path)}: {len(data)/1e6:.2f} MB, {len(gzip.compress(data, 9))/1e6:.2f} MB packed")
     home = tempfile.mkdtemp(); os.mkdir(home + "/.gray")
