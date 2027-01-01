@@ -770,6 +770,7 @@ dependencies = [
  "gray-mcp",
  "gray-memory",
  "gray-part",
+ "gray-recall",
  "ignore",
  "image",
  "libc",
@@ -820,6 +821,20 @@ name = "gray-part"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "gray-recall"
+version = "0.1.4"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "clap",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "strsim",
+ "tempfile",
 ]
 
 [[package]]
