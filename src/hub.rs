@@ -13,6 +13,7 @@ use crate::host::Host;
 const SHARED_TTL: Duration = Duration::from_secs(20);
 const TOOLS_TTL: Duration = Duration::from_secs(8);
 const LEAVE_TTL: Duration = Duration::from_millis(1500);
+const WATCH_EVERY: Duration = Duration::from_secs(3);
 const MAX_CRASHES: usize = 3;
 const CRASH_WINDOW: Duration = Duration::from_secs(60);
 const ASKED: &str = "part:";
@@ -110,6 +111,34 @@ impl Hub {
             next: AtomicU64::new(1),
             program,
         })
+    }
+
+    pub fn watch(self: &Arc<Self>) {
+        let waiting: Vec<usize> = (0..self.seats.len())
+            .filter(|at| self.seats[*at].dynamic() && (self.seats[*at].room.folded.idle)())
+            .collect();
+        if waiting.is_empty() {
+            return;
+        }
+        let hub = Arc::downgrade(self);
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(WATCH_EVERY);
+                let Some(hub) = hub.upgrade() else { return };
+                if waiting
+                    .iter()
+                    .any(|at| !(hub.seats[*at].room.folded.idle)())
+                {
+                    hub.host
+                        .write(&json!({"method": "host/tools_changed", "params": {}}));
+                    return;
+                }
+            }
+        });
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.seats.iter().any(|seat| seat.name() == name)
     }
 
     fn send(
