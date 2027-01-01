@@ -13,6 +13,7 @@ path = "src/main.rs"
 members = ["parts/*"]
 
 [dependencies]
+gray-comms = { path = "parts/comms" }
 gray-memory = { path = "parts/memory" }
 gray-part = { path = "parts/kit" }
 libc = "0.2"

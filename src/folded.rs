@@ -27,16 +27,28 @@ pub struct Folded {
     pub idle: fn() -> bool,
 }
 
-pub const ALL: &[Folded] = &[Folded {
-    name: "memory",
-    words: &["learn", "harness"],
-    default: true,
-    description: "curated notes shared across sessions",
-    leads: true,
-    manifest: gray_memory::app::manifest_now,
-    main: gray_memory::app::run,
-    idle: || false,
-}];
+pub const ALL: &[Folded] = &[
+    Folded {
+        name: "comms",
+        words: &[],
+        default: false,
+        description: "chats message each other, in rooms or directly",
+        leads: true,
+        manifest: gray_comms::app::manifest_now,
+        main: gray_comms::app::run,
+        idle: || false,
+    },
+    Folded {
+        name: "memory",
+        words: &["learn", "harness"],
+        default: true,
+        description: "curated notes shared across sessions",
+        leads: true,
+        manifest: gray_memory::app::manifest_now,
+        main: gray_memory::app::run,
+        idle: || false,
+    },
+];
 
 /// Fields of a part's manifest that are either added below or only say who it
 /// is. A test fails when a part declares something else, so that nothing it

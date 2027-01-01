@@ -224,3 +224,34 @@ fn leaving_ends_every_part() {
         assert!(!Path::new(&format!("/proc/{id}")).exists());
     }
 }
+
+#[test]
+fn comms_is_off_until_it_is_switched_on() {
+    let home = tempfile::tempdir().unwrap();
+    let off = Gray::start(home.path()).ask("plugin/manifest", json!({}));
+    assert!(!names(&off["tools"]).contains(&"comms_send".to_string()));
+    switch(home.path(), json!({"comms": true}));
+    let mut gray = Gray::start(home.path());
+    let on = gray.ask("plugin/manifest", json!({}));
+    assert!(names(&on["tools"]).contains(&"comms_send".to_string()));
+    let said = gray.ask(
+        "command/run",
+        json!({"name": "/comms", "argv": ["setup"], "session": session(home.path())}),
+    );
+    assert_eq!(said["terminal"], json!(["comms", "setup"]), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_crew_link_still_opens_comms() {
+    let home = tempfile::tempdir().unwrap();
+    let crew = home.path().join("crew");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_gray-essentials"), &crew).unwrap();
+    let out = Command::new(&crew)
+        .arg("manifest")
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+    let manifest: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(manifest["name"], "comms");
+}
