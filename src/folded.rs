@@ -13,7 +13,8 @@ use crate::parts;
 pub struct Folded {
     /// The plugin's old name: also its part and the word after `gray`.
     pub name: &'static str,
-    /// Other words after `gray` that it answers to, passed on as typed.
+    /// Other first words it answers to, passed on as typed: its own parts, and
+    /// what Gray runs it with.
     pub words: &'static [&'static str],
     /// For a plugin without parts of its own. With them, its manifest lists them.
     pub default: bool,
@@ -62,6 +63,7 @@ const KNOWN: &[&str] = &[
     "command_labels",
     "composite_rows",
     "subcommands",
+    "widget",
 ];
 
 impl Folded {
@@ -195,12 +197,10 @@ fn add(base: &mut Value, room: &Room) {
             }
         }
     }
-    if let Some(words) = list(base, "subcommands") {
-        for word in std::iter::once(&folded.name).chain(folded.words) {
-            if !words.iter().any(|w| w == word) {
-                words.push(json!(word));
-            }
-        }
+    if let Some(words) = list(base, "subcommands")
+        && !words.iter().any(|w| w == folded.name)
+    {
+        words.push(json!(folded.name));
     }
     for key in ["command_descriptions", "turn_local", "command_completions"] {
         if let (Some(all), Some(items)) = (map(base, key), more[key].as_object()) {
@@ -209,22 +209,19 @@ fn add(base: &mut Value, room: &Room) {
             }
         }
     }
-    // `completion` belongs to the command named like the plugin. The others
-    // get an empty list, or Gray would offer them Essentials' own words.
-    let own = format!("/{}", folded.name);
+    if more["widget"] == true {
+        base["widget"] = json!(true);
+    }
+    // Gray offers `completion` for every command without a list of its own.
+    // Here each command needs one, or it would be offered Essentials' words.
+    let words = match &more["completion"] {
+        Value::Array(words) => words.clone(),
+        _ => Vec::new(),
+    };
     for command in more["commands"].as_array().into_iter().flatten() {
-        let Some(command) = command.as_str() else {
-            continue;
-        };
-        let name = format!("/{}", command.trim_start_matches('/'));
-        let words = if name == own || more["commands"].as_array().is_some_and(|c| c.len() == 1) {
-            more["completion"].clone()
-        } else {
-            json!([])
-        };
-        if let Some(all) = map(base, "command_completions") {
-            all.entry(name)
-                .or_insert(if words.is_array() { words } else { json!([]) });
+        if let (Some(command), Some(all)) = (command.as_str(), map(base, "command_completions")) {
+            all.entry(format!("/{}", command.trim_start_matches('/')))
+                .or_insert_with(|| json!(words));
         }
     }
     for key in ["pages", "composer_actions"] {
@@ -262,6 +259,20 @@ mod tests {
                     "{}: `{key}` is not carried into Essentials",
                     folded.name
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn every_word_a_part_claims_reaches_it() {
+        for folded in ALL {
+            let manifest = (folded.manifest)();
+            let rows = folded.rows(&manifest);
+            let own = rows.iter().filter_map(|row| row["name"].as_str());
+            let claimed = manifest["subcommands"].as_array().into_iter().flatten();
+            for word in own.chain(claimed.filter_map(Value::as_str)) {
+                let owner = Folds::for_word(word).map(|(owner, _)| owner.name);
+                assert_eq!(owner, Some(folded.name), "gray essentials {word}");
             }
         }
     }

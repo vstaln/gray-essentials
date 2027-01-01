@@ -49,6 +49,9 @@ One binary, four surfaces:
 
 ```sh
 gray memory [--scope user] set KEY TEXT   # add or replace an entry
+
+> Part of Gray essentials. Switch it on or off with `gray plugin parts essentials`.
+
 gray memory list [--all] [--verbose]      # curated entries (--all: include stale)
 gray memory show KEY / edit KEY TEXT / remove KEY / clear
 gray memory audit                         # advisory; deletes nothing
@@ -73,16 +76,6 @@ copied or rewritten, and `/memory off` doesn't hide them. `/harness refine`
 reviews them when you ask; nothing reviews them on its own.
 
 Anyone who had `learn` keeps it: updating moves them here with that part on.
-
-## Install
-
-```sh
-cargo install --path .        # or: cargo build --release
-gray plugin install ~/.cargo/bin/gray-memory
-```
-
-`manifest` answers the CLI probe so registration wires both the sidecar
-and `gray memory` forwarding in one shot.
 
 ## Notes
 
