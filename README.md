@@ -70,6 +70,11 @@ into gray core now lives here, on top of the generic host API core exposes.
 - **Automatic session titles**: the first answered turn names the session.
 - **Issue links**: `#123` in a reply becomes a link to the repo's issue or PR
   (from `git remote get-url origin`).
+- **Self-control**: the agent can change its own model and effort for the chat,
+  shorten what it reads, undo its work and start again, and switch plugins on
+  or off. Each switch asks you first, and it can't switch off anything that
+  checks what it does. Turn it off with
+  `gray plugin disable essentials/self-control`.
 - **Command titles**: `cat shot.png` shows as `Viewed shot.png`, `ls src` as
   `Listed src`, `rg foo` as `Searched foo`; anything else stays `Ran`.
 - **Prompt templates**: `*.md` files in `.gray/prompts/` (project, up to the git
