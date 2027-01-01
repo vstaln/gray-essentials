@@ -8,6 +8,8 @@ const REQUEST_CHARS: usize = 1_600;
 const REPLY_CHARS: usize = 1_200;
 const EARLIER_REQUESTS: usize = 3;
 const EARLIER_CHARS: usize = 200;
+const PENDING_CHARS: usize = 4_800;
+const EARLIER: &str = "\n\nRequests before that, oldest first:\n";
 const STEPS: usize = 8;
 const STEP_CHARS: usize = 160;
 const RECALL: &str = "\n\nEarlier turns: `kit recall --id ";
@@ -17,6 +19,10 @@ const MAX_TITLE_CHARS: usize = 80;
 const SYNTHETIC_USER_PREFIXES: &[&str] = &[
     "[Context update]",
     "[Background task notification]",
+    "[Background jobs still running]",
+    "[Wake] ",
+    "[Cron delivery: ",
+    "<monitor-event ",
     "Your usage limit has reset.",
     "You can continue now. Pick up",
     "<system-reminder>",
@@ -51,7 +57,7 @@ pub fn command(params: &Value) -> Value {
     match text {
         Some(text) => {
             let text = match extra {
-                Some(extra) => format!("{text}\n\n{extra}"),
+                Some(extra) => format!("{text}\n\n{}", redact(&extra)),
                 None => text,
             };
             let new = if stays { "/new --here" } else { "/new" };
@@ -264,9 +270,16 @@ fn real_user_text(entry: &Value) -> Option<String> {
     Some(text)
 }
 
+fn redact(text: &str) -> String {
+    static CREDENTIAL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"(?i)\b(?:(?:fw_|sk[-_]|gh[pousr]_|github_pat_|xox[bap]-)[\w.-]{8,}|(?:bearer\s+|(?:api[_-]?key|password|secret|token)["']?\s*[:=]\s*["']?)[^\s"',;]+)"#).unwrap()
+    });
+    CREDENTIAL.replace_all(text, "<redacted>").into_owned()
+}
+
 fn read_title(root: &Path, id: &str) -> Option<String> {
     let raw = std::fs::read_to_string(root.join(format!("{id}.title"))).ok()?;
-    let title: String = raw
+    let title: String = redact(&raw)
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -285,28 +298,58 @@ fn build(root: &Path, id: &str) -> Option<String> {
         Some(i) if i + 1 < entries.len() => i + 1,
         _ => 0,
     };
-    let active = &entries[start..];
-    let first_user = active.iter().find_map(real_user_text);
-    let mut requests: Vec<(usize, String)> = active
-        .iter()
-        .enumerate()
-        .filter_map(|(at, e)| Some((at, request(&real_user_text(e)?))))
-        .collect();
+    let mut active = &entries[start..];
+    if start > 0 && !active.iter().any(|e| real_user_text(e).is_some()) {
+        let previous = entries[..start - 1]
+            .iter()
+            .rposition(|e| e["compaction_boundary"] == true);
+        active = &entries[previous.map_or(0, |i| i + 1)..];
+    }
+    let mut requests = Vec::new();
+    let mut answered = None;
+    for (at, e) in active.iter().enumerate() {
+        if final_reply(e) {
+            answered = Some(at);
+        }
+        if let Some(text) = real_user_text(e) {
+            for request in unpack(&text) {
+                requests.push((at, redact(&request)));
+            }
+        } else if e["message"]["injected"] == true
+            && let Some(blocks) = e["message"]["content"].as_array()
+            && blocks
+                .first()
+                .and_then(|b| b["text"].as_str())
+                .is_some_and(|s| {
+                    s.starts_with("The user's own messages from the part of the conversation")
+                })
+        {
+            for text in blocks.iter().skip(1).filter_map(|b| b["text"].as_str()) {
+                if let Some(text) = text
+                    .strip_prefix("<message>\n")
+                    .and_then(|s| s.strip_suffix("\n</message>"))
+                {
+                    for request in unpack(text) {
+                        requests.push((at, redact(&request)));
+                    }
+                }
+            }
+        }
+    }
+    let title = read_title(root, id).or_else(|| requests.first().map(|(_, s)| short_title(s)));
     let last_user = requests.pop();
     let last_reply = active.iter().enumerate().rev().find_map(|(at, e)| {
         if e["message"]["role"] != "assistant" {
             return None;
         }
-        let text = text_content(&e["message"]).trim().to_string();
+        let text = redact(text_content(&e["message"]).trim());
         (!text.is_empty()).then_some((at, text))
     });
     let asked_at = last_user.as_ref().map(|(at, _)| *at);
     let replied_at = last_reply.as_ref().map(|(at, _)| *at);
-    let since = asked_at.max(replied_at).unwrap_or(0);
+    let since = replied_at.unwrap_or(0);
     let steps: Vec<String> = active[since..].iter().flat_map(steps_in).collect();
 
-    let title =
-        read_title(root, id).or_else(|| Some(short_title(&request(first_user.as_deref()?))));
     let mut out = match &title {
         Some(t) => format!("Continue from the \"{t}\" chat ({id})."),
         None => format!("Continue from chat {id}."),
@@ -319,11 +362,24 @@ fn build(root: &Path, id: &str) -> Option<String> {
         quoted_something = true;
     }
     if !requests.is_empty() {
-        let earlier: Vec<String> = requests[requests.len().saturating_sub(EARLIER_REQUESTS)..]
-            .iter()
-            .map(|(_, text)| format!("- {}", one_line(text, EARLIER_CHARS)))
-            .collect();
-        out.push_str("\n\nRequests before that, oldest first:\n");
+        let mut earlier = Vec::new();
+        let mut left = PENDING_CHARS;
+        for (at, text) in requests.iter().rev() {
+            let pending = answered.is_none_or(|reply| *at > reply);
+            if left == 0 || (!pending && earlier.len() >= EARLIER_REQUESTS) {
+                break;
+            }
+            let limit = if pending {
+                REQUEST_CHARS
+            } else {
+                EARLIER_CHARS
+            };
+            let line = format!("- {}", one_line(text, limit.min(left)));
+            left = left.saturating_sub(line.chars().count() + 1);
+            earlier.push(line);
+        }
+        earlier.reverse();
+        out.push_str(EARLIER);
         out.push_str(&quoted(&earlier.join("\n"), false, false));
     }
     if let Some((at, text)) = last_reply {
@@ -368,29 +424,55 @@ fn build(root: &Path, id: &str) -> Option<String> {
             session_file(root, id).display()
         ));
     }
-    quoted_something.then_some(out)
+    quoted_something.then(|| redact(&out))
 }
 
-fn request(text: &str) -> String {
-    let (typed, prompt) = text
-        .split_once("\n<command-prompt>\n")
-        .unwrap_or((text, text));
-    let prompt = prompt
-        .trim_end()
-        .strip_suffix("</command-prompt>")
-        .unwrap_or(prompt);
+fn final_reply(entry: &Value) -> bool {
+    let message = &entry["message"];
+    message["role"] == "assistant"
+        && !message["content"]
+            .as_array()
+            .is_some_and(|blocks| blocks.iter().any(|b| b["type"] == "tool_use"))
+        && !text_content(message).trim().is_empty()
+}
+
+fn unpack(text: &str) -> Vec<String> {
+    let (typed, prompt) = match text.split_once("\n<command-prompt>\n") {
+        Some((typed, body)) => (
+            typed,
+            body.trim_end()
+                .strip_suffix("\n</command-prompt>")
+                .unwrap_or(body),
+        ),
+        None if text.contains(RECALL) => (text, text),
+        None => return vec![text.to_string()],
+    };
     if !prompt.starts_with("Continue from ") {
-        return typed.to_string();
+        return vec![typed.to_string()];
     }
-    let added = prompt
+    let original = prompt.split_once(RECALL).map_or(prompt, |(body, _)| body);
+    let mut requests = Vec::new();
+    if let Some((_, earlier)) = original.split_once(EARLIER) {
+        requests.extend(
+            earlier
+                .lines()
+                .map_while(|s| s.strip_prefix("> - "))
+                .map(str::to_string),
+        );
+    }
+    requests.extend(carried_request(original));
+    requests.extend(appended_request(prompt).map(str::to_string));
+    requests
+}
+
+fn appended_request(prompt: &str) -> Option<&str> {
+    prompt
         .split_once(RECALL)
         .and_then(|(_, rest)| rest.split_once("\n\n"))
         .map(|(_, words)| words.trim())
-        .filter(|words| !words.is_empty());
-    added
-        .map(str::to_string)
-        .or_else(|| carried_request(prompt))
-        .unwrap_or_else(|| typed.to_string())
+        .filter(|words| {
+            !words.is_empty() && !SYNTHETIC_USER_PREFIXES.iter().any(|p| words.starts_with(p))
+        })
 }
 
 fn steps_in(entry: &Value) -> Vec<String> {
@@ -557,18 +639,8 @@ fn carried_request(text: &str) -> Option<String> {
     if !text.starts_with("Continue from ") {
         return None;
     }
-    if let Some(idx) = text.rfind("\n\nEarlier turns: ") {
-        let after_marker = &text[idx + 2..];
-        if let Some((_, tail)) = after_marker.split_once("\n\n") {
-            let trimmed = tail.trim();
-            if !trimmed.is_empty()
-                && !SYNTHETIC_USER_PREFIXES
-                    .iter()
-                    .any(|p| trimmed.starts_with(p))
-            {
-                return Some(trimmed.to_string());
-            }
-        }
+    if let Some(added) = appended_request(text) {
+        return Some(added.to_string());
     }
     let (_, rest) = text.split_once("\n\nLast request:\n")?;
     let lines: Vec<&str> = rest
