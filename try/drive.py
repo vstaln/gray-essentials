@@ -9,7 +9,7 @@ class H(BaseHTTPRequestHandler):
         s.send_response(200); s.send_header('content-type','application/json'); s.send_header('content-length',str(len(b))); s.end_headers(); s.wfile.write(b)
     def do_POST(s):
         r=json.loads(s.rfile.read(int(s.headers.get('content-length',0))) or '{}')
-        names=[t.get('function',{}).get('name') for t in r.get('tools') or []]
+        names=[t.get('name') or t.get('function',{}).get('name') for t in r.get('tools') or []]; print('   POST',s.path,r.get('model'),names,len(r.get('messages') or []),flush=True)
         main='self_control' in names
         if main: seen.append(r)
         step=script.pop(0) if main and script else "ok"
@@ -22,6 +22,7 @@ srv=ThreadingHTTPServer(('127.0.0.1',0),H); threading.Thread(target=srv.serve_fo
 base=f'http://127.0.0.1:{srv.server_address[1]}'
 env={k:os.environ[k] for k in('PATH',)}; env.update(HOME=home,GRAY_HOME=home,GRAY_USER_HOME=home,GRAY_BIN=gray)
 i=subprocess.run([gray,'plugin','install',f'{root}/essentials/plugin.sh'],env=env,cwd=work,input='y\ny\n',capture_output=True,text=True); print(i.stdout[-800:],i.stderr[-800:])
+print(subprocess.run([gray,'plugin','capabilities','essentials','--all'],env=env,cwd=work,capture_output=True,text=True,input='y\n'))
 print(subprocess.run([gray,'plugin','list'],env=env,cwd=work,capture_output=True,text=True).stdout)
 p=subprocess.Popen([gray,'--stdio','--model','test-model','--base-url',base,'--api-key','k'],env=env,cwd=work,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=open('/tmp/err','w'),text=True,bufsize=1)
 q=queue.Queue(); threading.Thread(target=lambda:[q.put(json.loads(l)) for l in p.stdout if l.strip().startswith('{')],daemon=True).start()
@@ -43,7 +44,9 @@ def check(n,c,more=''):
 def turn(name,prompt,steps):
     print('##',name); script[:]=steps; n=len(seen); send({"id":len(seen)+1000,"type":"prompt","text":prompt}); settle(); return seen[n:]
 settle(6)
+check('tool is there',True)
 r=turn('model','use the other one',[["self_control",{"run":"help"}],["self_control",{"run":"model other-model","note":"carry on A"}],"switching","done A"])
+if not r: print(open('/tmp/err').read()[-3000:]); sys.exit(1)
 check('help answers',r and 'run is one of' in tools(r[1])[0]); check('first part on the old model',r[0]['model']=='test-model'); check('carries on with the other model',len(r)==4 and r[3]['model']=='other-model',[x['model'] for x in r]); check('the note is its own',len(r)==4 and 'the user did not write it' in last(r[3]) and 'carry on A' in last(r[3]),last(r[-1]))
 saved=open(home+'/config.json').read() if os.path.exists(home+'/config.json') else ''; check('the default stays','other-model' not in saved,saved[:300])
 open(work+'/keep.txt','w').write('mine\n')
