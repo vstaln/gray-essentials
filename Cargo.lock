@@ -779,6 +779,7 @@ dependencies = [
  "fancy-regex",
  "gray-comms",
  "gray-connect",
+ "gray-git",
  "gray-mcp",
  "gray-memory",
  "gray-part",
@@ -791,6 +792,13 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml",
+]
+
+[[package]]
+name = "gray-git"
+version = "0.2.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
