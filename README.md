@@ -78,6 +78,9 @@ into gray core now lives here, on top of the generic host API core exposes.
   `${@:2}`, `${1:-default}` placeholders. The list is announced with
   `host/commands_changed`; the host has to re-read the plugin manifest to pick
   new templates up.
+- **Records** (off by default): `gray plugin enable essentials/observe` keeps a
+  log of every turn and tool call in `~/.gray/observe/`, read with `/observe`.
+  `essentials/stamp` times them in `~/.gray/stamps/`, read with `/stamps`.
 - **Auto-continue**: after a usage limit, the task resumes on its own when the
   limit resets.
 - **Notify on finish** and **break reminder**: terminal notifications when a
