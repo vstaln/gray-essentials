@@ -19,6 +19,7 @@ gray-memory = { path = "parts/memory" }
 gray-recall = { path = "parts/recall" }
 gray-connect = { path = "parts/connect" }
 gray-git = { path = "parts/git" }
+gray-context = { path = "parts/context" }
 gray-part = { path = "parts/kit" }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }

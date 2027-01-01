@@ -1,0 +1,11 @@
+[package]
+name = "gray-context"
+version = "0.3.0"
+edition = "2024"
+publish = false
+description = "Context plugin for Gray: pinned files and notes, @path includes, issue titles, work-tree notes and cache stats."
+license = "MIT"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
