@@ -1,0 +1,226 @@
+//! The real program, run the way Gray runs it, with the plugins that became
+//! part of it.
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+struct Gray {
+    child: Child,
+    stdin: ChildStdin,
+    frames: mpsc::Receiver<Value>,
+    next: u64,
+}
+
+fn program(home: &Path) -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_gray-essentials"));
+    c.env("GRAY_HOME", home.join(".gray"))
+        .env("GRAY_USER_HOME", home.join(".gray"))
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .current_dir(home);
+    c
+}
+
+impl Gray {
+    fn start(home: &Path) -> Self {
+        let mut child = program(home)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        let (tx, frames) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in stdout.lines().map_while(Result::ok) {
+                let _ = tx.send(serde_json::from_str(&line).expect("one JSON value a line"));
+            }
+        });
+        Self {
+            child,
+            stdin,
+            frames,
+            next: 0,
+        }
+    }
+
+    fn write(&mut self, frame: &Value) {
+        writeln!(self.stdin, "{frame}").unwrap();
+    }
+
+    fn ask(&mut self, method: &str, params: Value) -> Value {
+        self.next += 1;
+        let id = self.next;
+        self.write(&json!({"id": id, "method": method, "params": params}));
+        loop {
+            let frame = self
+                .frames
+                .recv_timeout(Duration::from_secs(30))
+                .unwrap_or_else(|_| panic!("no answer to {method}"));
+            if frame["id"] == id {
+                return frame["result"].clone();
+            }
+        }
+    }
+
+    /// The processes of the parts that are running now.
+    #[cfg(target_os = "linux")]
+    fn parts(&self) -> Vec<u32> {
+        let id = self.child.id();
+        std::fs::read_to_string(format!("/proc/{id}/task/{id}/children"))
+            .map(|s| {
+                s.split_whitespace()
+                    .filter_map(|p| p.parse().ok())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
+impl Drop for Gray {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn session(home: &Path) -> Value {
+    json!({"id": "", "cwd": home.to_string_lossy()})
+}
+
+fn names(list: &Value) -> Vec<String> {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v["name"].as_str().or(v.as_str()).map(str::to_string))
+        .collect()
+}
+
+fn switch(home: &Path, parts: Value) {
+    let dir = home.join(".gray/plugins");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("parts.json"),
+        json!({"essentials": parts}).to_string(),
+    )
+    .unwrap();
+}
+
+fn save(gray: &mut Gray, home: &Path, key: &str, value: &str) -> Value {
+    gray.ask(
+        "tool/call",
+        json!({"name": "memory", "session": session(home),
+               "args": {"op": "add", "scope": "user", "key": key, "text": value, "force": true}}),
+    )
+}
+
+#[test]
+fn what_it_prints_is_what_it_answers() {
+    let home = tempfile::tempdir().unwrap();
+    let out = program(home.path()).arg("manifest").output().unwrap();
+    let printed: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let answered = Gray::start(home.path()).ask("plugin/manifest", json!({}));
+    assert_eq!(printed, answered);
+    assert!(names(&printed["tools"]).contains(&"memory".to_string()));
+    assert!(names(&printed["tools"]).contains(&"skill".to_string()));
+    assert!(names(&printed["commands"]).contains(&"/memory".to_string()));
+}
+
+#[test]
+fn memory_answers_from_the_chat_and_from_the_command_line() {
+    let home = tempfile::tempdir().unwrap();
+    let mut gray = Gray::start(home.path());
+    let saved = save(&mut gray, home.path(), "tea", "Drinks tea without sugar.");
+    assert_ne!(saved["is_error"], true, "{saved}");
+    let said = gray.ask(
+        "command/run",
+        json!({"name": "/memory", "argv": ["list"], "session": session(home.path())}),
+    );
+    assert!(said["text"].as_str().unwrap().contains("tea"), "{said}");
+    let context = gray.ask("prompt/context", json!({"session": session(home.path())}));
+    let context = context["text"].as_str().unwrap().to_string();
+    assert!(context.contains("tea"), "memory adds its notes");
+    assert!(context.contains("Be ambitious"), "Essentials keeps its own");
+
+    let out = program(home.path())
+        .args(["memory", "list"])
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).contains("tea"));
+    let out = program(home.path())
+        .args(["memory", "page"])
+        .output()
+        .unwrap();
+    let page: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(page.to_string().contains(r#"["memory","page""#), "{page}");
+}
+
+#[test]
+fn a_part_that_is_off_offers_nothing() {
+    let home = tempfile::tempdir().unwrap();
+    switch(home.path(), json!({"memory": false}));
+    let mut gray = Gray::start(home.path());
+    let m = gray.ask("plugin/manifest", json!({}));
+    assert!(!names(&m["tools"]).contains(&"memory".to_string()));
+    assert!(!names(&m["commands"]).contains(&"/memory".to_string()));
+    assert!(names(&m["parts"]).contains(&"memory".to_string()));
+    let refused = save(&mut gray, home.path(), "a", "b");
+    assert_eq!(refused["is_error"], true);
+}
+
+#[test]
+fn the_old_plugin_and_the_part_never_both_work() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join(".gray/plugins");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("lock.json"),
+        json!({"schema": 1, "plugins": {"memory": {"enabled": true}}}).to_string(),
+    )
+    .unwrap();
+    let m = Gray::start(home.path()).ask("plugin/manifest", json!({}));
+    assert!(!names(&m["tools"]).contains(&"memory".to_string()));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_crash_stays_inside_its_part() {
+    let home = tempfile::tempdir().unwrap();
+    let mut gray = Gray::start(home.path());
+    gray.ask("plugin/manifest", json!({}));
+    assert!(gray.parts().is_empty(), "nothing starts before it is used");
+    save(&mut gray, home.path(), "one", "First.");
+    let running = gray.parts();
+    assert_eq!(running.len(), 1);
+    Command::new("kill")
+        .args(["-9", &running[0].to_string()])
+        .status()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    let skills = gray.ask(
+        "command/run",
+        json!({"name": "/hotkeys", "argv": [], "session": session(home.path())}),
+    );
+    assert!(skills["text"].is_string(), "the rest goes on");
+    let saved = save(&mut gray, home.path(), "two", "Second.");
+    assert_ne!(saved["is_error"], true, "it starts again: {saved}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn leaving_ends_every_part() {
+    let home = tempfile::tempdir().unwrap();
+    let mut gray = Gray::start(home.path());
+    save(&mut gray, home.path(), "one", "First.");
+    let running = gray.parts();
+    gray.write(&json!({"method": "plugin/shutdown", "params": {"reason": "session_end"}}));
+    gray.child.wait().unwrap();
+    for id in running {
+        assert!(!Path::new(&format!("/proc/{id}")).exists());
+    }
+}

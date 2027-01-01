@@ -6,12 +6,14 @@ mod copy;
 mod detect;
 mod diff;
 mod export;
+mod folded;
 mod fork;
 mod git;
 mod guard;
 mod handoff;
 mod host;
 mod hotkeys;
+mod hub;
 mod intro;
 mod keep_awake;
 mod links;
@@ -49,7 +51,9 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
+use folded::Folds;
 use host::Host;
+use hub::Hub;
 use vim::{Press, State as VimState};
 
 mod parts;
@@ -442,6 +446,17 @@ fn setting_rows(parts: &parts::Parts) -> Value {
     )
 }
 
+fn tool_defs(parts: &parts::Parts) -> Vec<Value> {
+    let mut tools: Vec<Value> = Vec::new();
+    if parts.on("secrets") {
+        tools.push(secrets::tool_def());
+    }
+    if parts.on("skills") {
+        tools.extend(skills::tool_defs());
+    }
+    tools
+}
+
 fn manifest(parts: &parts::Parts) -> Value {
     let prompts = if parts.on("templates") {
         templates::list()
@@ -505,13 +520,7 @@ fn manifest(parts: &parts::Parts) -> Value {
         commands.push(name);
         completion.push(template.name.clone());
     }
-    let mut tools: Vec<Value> = Vec::new();
-    if parts.on("secrets") {
-        tools.push(secrets::tool_def());
-    }
-    if parts.on("skills") {
-        tools.extend(skills::tool_defs());
-    }
+    let tools = tool_defs(parts);
     let mut hooks: Vec<&str> = Vec::new();
     if parts.on("sessions")
         || parts.on("detect")
@@ -662,6 +671,13 @@ fn command_labels() -> Value {
         {"label": "Listed", "commands": ["ls *", "tree *", "eza *"]},
         {"label": "Searched", "commands": ["rg *", "grep *", "ag *"]},
     ])
+}
+
+/// Everything Essentials declares, with the plugins that became part of it.
+fn declared(parts: &parts::Parts, folds: &Folds) -> Value {
+    let mut all = manifest(parts);
+    folds.declare(&mut all);
+    all
 }
 
 fn argv_of(params: &Value) -> Vec<String> {
@@ -909,7 +925,33 @@ fn on_event(host: &Arc<Host>, params: &Value, parts: &parts::Parts) {
     }
 }
 
+/// The parts' own checks come first: nobody is asked to approve something a
+/// part then refuses, and the approval is for what will really run.
 fn tool_before(
+    host: &Host,
+    gate: &permissions::ApprovalGate,
+    hub: &Arc<Hub>,
+    params: &Value,
+    parts: &parts::Parts,
+) -> Value {
+    let first = hub.tool_before(params);
+    match first["decision"].as_str() {
+        Some("deny") => first,
+        Some("modify") => {
+            let mut changed = params.clone();
+            changed["args"] = first["args"].clone();
+            let then = own_tool_before(host, gate, &changed, parts);
+            if then["decision"] == "allow" {
+                first
+            } else {
+                then
+            }
+        }
+        _ => own_tool_before(host, gate, params, parts),
+    }
+}
+
+fn own_tool_before(
     host: &Host,
     gate: &permissions::ApprovalGate,
     params: &Value,
@@ -966,6 +1008,7 @@ fn handle(
     host: &Arc<Host>,
     vim_state: &Mutex<VimState>,
     gate: &permissions::ApprovalGate,
+    hub: &Arc<Hub>,
     id: Value,
     method: &str,
     params: &Value,
@@ -977,13 +1020,35 @@ fn handle(
             if enabled.on("skills") {
                 skills::publish_completion_for_params(params);
             }
-            json!({"id": id, "result": manifest(enabled)})
+            json!({"id": id, "result": declared(enabled, &Folds::load())})
         }
-        "command/run" => json!({"id": id, "result": command_run(host, gate, params, enabled)}),
-        "agent/before_start" => json!({"id": id, "result": {}}),
+        "plugin/tools" => {
+            let mut tools = tool_defs(enabled);
+            tools.extend(hub.tools());
+            json!({"id": id, "result": {"tools": tools}})
+        }
+        "command/run" => {
+            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+            match hub.command(name, params) {
+                Some(reply) => answered(id, reply),
+                None => json!({"id": id, "result": command_run(host, gate, params, enabled)}),
+            }
+        }
+        "agent/before_start" => {
+            let texts = hub.texts("agent/before_start", params);
+            let result = if texts.is_empty() {
+                json!({})
+            } else {
+                json!({"text": texts.join("\n\n")})
+            };
+            json!({"id": id, "result": result})
+        }
+        "input/submit" => json!({"id": id, "result": hub.submit(params)}),
         "input/key" => json!({"id": id, "result": input_key(vim_state, params, enabled)}),
         "input/mention" => json!({"id": id, "result": mention::list(params)}),
-        "tool/before" => json!({"id": id, "result": tool_before(host, gate, params, enabled)}),
+        "tool/before" => {
+            json!({"id": id, "result": tool_before(host, gate, hub, params, enabled)})
+        }
         "tool/after" => {
             let mut result = json!({});
             if enabled.on("guard") {
@@ -1023,6 +1088,7 @@ fn handle(
             {
                 texts.push(line);
             }
+            texts.extend(hub.texts("prompt/context", params));
             json!({"id": id, "result": {"text": texts.join("
 
 ")}})
@@ -1033,16 +1099,27 @@ fn handle(
                 secrets::tool_call(host, params)
             } else if skills::TOOLS.contains(&name) && enabled.on("skills") {
                 skills::tool_call(name, params)
+            } else if let Some(reply) = hub.tool(name, params) {
+                return answered(id, reply);
             } else {
                 json!({"content": format!("unknown tool: {name}"), "is_error": true})
             };
             json!({"id": id, "result": result})
         }
-        other => json!({"id": id, "error": {
-            "code": -32601,
-            "message": format!("method not found: {other}")
-        }}),
+        other => match hub.other(other, params) {
+            Some(reply) => answered(id, reply),
+            None => json!({"id": id, "error": {
+                "code": -32601,
+                "message": format!("method not found: {other}")
+            }}),
+        },
     }
+}
+
+/// A part's reply under the id Gray is waiting for.
+fn answered(id: Value, mut reply: Value) -> Value {
+    reply["id"] = id;
+    reply
 }
 
 fn turn(session: &str, running: bool, enabled: &parts::Parts) {
@@ -1060,6 +1137,7 @@ fn sidecar(enabled: Arc<parts::Parts>) {
         secrets::init();
     }
     let host = Arc::new(Host::new());
+    let hub = Hub::new(Arc::clone(&host), Folds::load());
     let vim_state = Arc::new(Mutex::new(VimState::default()));
     let gate = Arc::new(permissions::new_gate());
     let mut workers: Vec<std::thread::JoinHandle<()>> = Vec::new();
@@ -1075,13 +1153,16 @@ fn sidecar(enabled: Arc<parts::Parts>) {
             keep_awake::release();
             chats::shutdown();
             secrets::cleanup();
+            hub.close(&v["params"]);
             if let Some(id) = v.get("id").cloned() {
                 host.write(&json!({"id": id, "result": {}}));
             }
             break;
         }
         if method.is_empty() {
-            if let Some(id) = v.get("id").and_then(Value::as_str) {
+            if let Some(id) = v.get("id").and_then(Value::as_str)
+                && !hub.answer(id, v.clone())
+            {
                 host.deliver(id, v.clone());
             }
             continue;
@@ -1098,6 +1179,7 @@ fn sidecar(enabled: Arc<parts::Parts>) {
         let Some(id) = v.get("id").cloned() else {
             if method == "event/notify" {
                 stats::on_event(&params, &enabled);
+                hub.event(&params);
                 let host = host.clone();
                 let enabled = Arc::clone(&enabled);
                 workers.push(std::thread::spawn(move || {
@@ -1110,13 +1192,17 @@ fn sidecar(enabled: Arc<parts::Parts>) {
         let host = host.clone();
         let vim_state = vim_state.clone();
         let gate = gate.clone();
+        let hub = Arc::clone(&hub);
         let enabled = Arc::clone(&enabled);
         workers.push(std::thread::spawn(move || {
-            let reply = handle(&host, &vim_state, &gate, id, &method, &params, &enabled);
+            let reply = handle(
+                &host, &vim_state, &gate, &hub, id, &method, &params, &enabled,
+            );
             host.write(&reply);
         }));
     }
     host.close();
+    hub.close(&json!({"reason": "session_end"}));
     keep_awake::release();
     chats::shutdown();
     for w in workers {
@@ -1127,6 +1213,9 @@ fn sidecar(enabled: Arc<parts::Parts>) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some((folded, as_typed)) = args.first().and_then(|word| Folds::for_word(word)) {
+        return (folded.main)(args[usize::from(!as_typed)..].to_vec());
+    }
     let enabled = parts::Parts::load("essentials", PARTS);
     let disabled = |part: &str| !enabled.on(part);
     match args.first().map(String::as_str) {
@@ -1135,7 +1224,7 @@ fn main() {
             if enabled.on("skills") {
                 skills::publish_completion_cwd();
             }
-            println!("{}", manifest(&enabled));
+            println!("{}", declared(&enabled, &Folds::load()));
         }
         Some("sidecar") => sidecar(Arc::new(enabled)),
         Some("update") if disabled("update") => println!("update is off in this install"),
