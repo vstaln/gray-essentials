@@ -29,6 +29,16 @@ pub struct Folded {
 
 pub const ALL: &[Folded] = &[
     Folded {
+        name: "connect",
+        words: &[],
+        default: false,
+        description: "several accounts for one provider, and what each has left",
+        leads: true,
+        manifest: gray_connect::manifest::manifest,
+        main: gray_connect::app::run,
+        idle: || false,
+    },
+    Folded {
         name: "recall",
         words: &[],
         default: false,
