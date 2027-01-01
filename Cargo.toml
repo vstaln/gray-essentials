@@ -22,6 +22,7 @@ gray-git = { path = "parts/git" }
 gray-context = { path = "parts/context" }
 gray-session = { path = "parts/session" }
 gray-prompt = { path = "parts/prompt" }
+gray-tasks = { path = "parts/tasks" }
 gray-part = { path = "parts/kit" }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
