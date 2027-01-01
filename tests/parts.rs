@@ -255,3 +255,60 @@ fn the_crew_link_still_opens_comms() {
     let manifest: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(manifest["name"], "comms");
 }
+
+/// A server of one tool, in the one language every machine that tests has.
+#[cfg(unix)]
+const SERVER: &str = r#"while read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"initialize"'*) echo '{"jsonrpc":"2.0","id":'$id',"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"t","version":"1"}}}' ;;
+    *'"tools/list"'*) echo '{"jsonrpc":"2.0","id":'$id',"result":{"tools":[{"name":"hello","inputSchema":{"type":"object"}}]}}' ;;
+    *'"tools/call"'*) echo '{"jsonrpc":"2.0","id":'$id',"result":{"content":[{"type":"text","text":"hi there"}]}}' ;;
+  esac
+done"#;
+
+#[cfg(unix)]
+#[test]
+fn the_tools_of_an_mcp_server_arrive_while_gray_runs() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join(".gray");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("mcp.json"),
+        json!({"mcpServers": {"t": {"command": "sh", "args": ["-c", SERVER]}}}).to_string(),
+    )
+    .unwrap();
+    let mut gray = Gray::start(home.path());
+    assert_eq!(gray.ask("plugin/manifest", json!({}))["protocol"], "1.3");
+    let tool = "mcp__t__hello".to_string();
+    let found = (0..50).any(|_| {
+        std::thread::sleep(Duration::from_millis(200));
+        let tools = names(&gray.ask("plugin/tools", json!({}))["tools"]);
+        assert!(tools.contains(&"memory".to_string()), "the others stay");
+        tools.contains(&tool)
+    });
+    assert!(found, "the server's tool never came");
+    let said = gray.ask(
+        "tool/call",
+        json!({"name": tool, "args": {}, "session": session(home.path())}),
+    );
+    assert!(said.to_string().contains("hi there"), "{said}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn without_a_server_mcp_does_not_run() {
+    let home = tempfile::tempdir().unwrap();
+    let mut gray = Gray::start(home.path());
+    gray.ask("plugin/manifest", json!({}));
+    gray.ask("plugin/tools", json!({}));
+    assert!(gray.parts().is_empty());
+    let said = gray.ask(
+        "command/run",
+        json!({"name": "/mcp", "argv": [], "session": session(home.path())}),
+    );
+    assert!(
+        said["text"].as_str().unwrap().contains("no MCP servers"),
+        "{said}"
+    );
+}

@@ -39,6 +39,16 @@ pub const ALL: &[Folded] = &[
         idle: || false,
     },
     Folded {
+        name: "mcp",
+        words: &[],
+        default: true,
+        description: "tools from MCP servers",
+        leads: true,
+        manifest: gray_mcp::manifest,
+        main: gray_mcp::app::run,
+        idle: gray_mcp::app::idle,
+    },
+    Folded {
         name: "memory",
         words: &["learn", "harness"],
         default: true,
