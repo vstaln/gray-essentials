@@ -13,7 +13,7 @@ pub struct Parts {
     on: BTreeMap<&'static str, bool>,
 }
 
-fn gray_home() -> PathBuf {
+pub fn gray_home() -> PathBuf {
     if let Some(h) = std::env::var_os("GRAY_HOME") {
         return PathBuf::from(h);
     }
@@ -23,7 +23,7 @@ fn gray_home() -> PathBuf {
     PathBuf::from(home).join(".gray")
 }
 
-fn overrides(bundle: &str) -> BTreeMap<String, bool> {
+pub fn overrides(bundle: &str) -> BTreeMap<String, bool> {
     std::fs::read_to_string(gray_home().join("plugins").join("parts.json"))
         .ok()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
