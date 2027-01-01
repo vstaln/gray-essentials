@@ -793,6 +793,7 @@ dependencies = [
  "gray-memory",
  "gray-part",
  "gray-recall",
+ "gray-session",
  "ignore",
  "image",
  "libc",
@@ -864,6 +865,13 @@ dependencies = [
  "serde_json",
  "strsim",
  "tempfile",
+]
+
+[[package]]
+name = "gray-session"
+version = "0.2.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
