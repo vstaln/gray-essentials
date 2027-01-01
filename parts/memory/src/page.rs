@@ -77,6 +77,9 @@ fn named(home: &Path, ids: &[String]) -> BTreeMap<String, PathBuf> {
 
 pub fn remember_folder(root: &Path, id: &str, folder: &Path) {
     let path = root.join("folders.json");
+    let Ok(_lock) = crate::store::lock(&path.with_extension("lock")) else {
+        return;
+    };
     let mut known: BTreeMap<String, PathBuf> = std::fs::read_to_string(&path)
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
@@ -172,9 +175,20 @@ pub fn show(home: &Path) -> anyhow::Result<String> {
             rows,
         ));
     }
+    let mut lost = Vec::new();
+    places.retain_mut(|place| {
+        if place.0 {
+            lost.append(&mut place.4);
+        }
+        !place.0
+    });
     places.sort_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
     for (_, _, title, id, rows) in places {
         sections.push(json!({"id": id, "title": title, "fold": true, "rows": rows}));
+    }
+    if !lost.is_empty() {
+        sections
+            .push(json!({"id": "unknown", "title": "Unknown folder", "fold": true, "rows": lost}));
     }
     let gone = store.removed(20)?;
     let gone: Vec<Value> = gone
