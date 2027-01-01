@@ -224,6 +224,9 @@ impl Hub {
             // Dropping the senders tells everyone who waits that it is gone.
             lock(&answers).clear();
         });
+        // Gray always asks a plugin this first, and some start work on it.
+        // The answer has id 0, which nobody waits for.
+        let _ = lines.send(json!({"id": 0, "method": "plugin/manifest", "params": {}}).to_string());
         Ok(Live {
             child,
             lines,
@@ -367,8 +370,9 @@ impl Hub {
     pub fn tools(self: &Arc<Self>) -> Vec<Value> {
         let waits: Vec<_> = (0..self.seats.len())
             .map(|at| {
-                let live = self.seats[at].dynamic() && !(self.seats[at].room.folded.idle)();
-                live.then(|| {
+                let seat = &self.seats[at];
+                let wanted = lock(&seat.run).live.is_some() || !(seat.room.folded.idle)();
+                (seat.dynamic() && wanted).then(|| {
                     let hub = Arc::clone(self);
                     std::thread::spawn(move || {
                         hub.ask(at, "plugin/tools", &json!({}), Some(TOOLS_TTL))

@@ -138,6 +138,10 @@ impl Folds {
     pub fn declare(&self, base: &mut Value) {
         for room in &self.on {
             add(base, room);
+            // Gray asks for the tools again and again only in this version.
+            if room.manifest["protocol"] == "1.3" {
+                base["protocol"] = json!("1.3");
+            }
         }
         if let Some(list) = base["parts"].as_array_mut() {
             list.extend(self.rows.iter().cloned());
