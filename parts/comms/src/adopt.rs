@@ -81,3 +81,55 @@ fn repoint(text: &str, exe: &str, style: &Style) -> Option<String> {
         .unwrap_or(after);
     Some(format!("{}{} {part} {after}", &text[..start], quoted(exe)?))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_service_of_the_old_plugin_starts_this_program() {
+        let unit = "[Service]\nExecStart=\"/gone/gray-comms\" \"run\" \"--config\" \"/c d.json\"\nRestart=on-failure\n";
+        assert_eq!(
+            repoint(unit, "/new/gray-essentials", &Style::Systemd).unwrap(),
+            "[Service]\nExecStart=\"/new/gray-essentials\" \"comms\" \"run\" \"--config\" \"/c d.json\"\nRestart=on-failure\n"
+        );
+        let run = "#!/bin/sh\nexec '/gone/gray-comms' 'run' '--config' '/c.json'\n";
+        let new = repoint(run, "/new/e", &Style::Sh).unwrap();
+        assert_eq!(
+            new,
+            "#!/bin/sh\nexec '/new/e' 'comms' 'run' '--config' '/c.json'\n"
+        );
+        // A later move of this program does not name the part twice.
+        assert_eq!(
+            repoint(&new, "/newer/e", &Style::Sh).unwrap(),
+            "#!/bin/sh\nexec '/newer/e' 'comms' 'run' '--config' '/c.json'\n"
+        );
+    }
+
+    #[test]
+    fn a_service_that_still_works_is_left_alone() {
+        let here = std::env::current_exe().unwrap();
+        let unit = format!("ExecStart=\"{}\" \"run\"\n", here.display());
+        assert!(repoint(&unit, "/new/e", &Style::Systemd).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hook_names_its_program() {
+        for (text, program) in [
+            (
+                r#"{"command": "/a b/gray-comms hook --harness claude"}"#,
+                "/a b/gray-comms",
+            ),
+            (r#"{"command": "/e comms hook --harness codex"}"#, "/e"),
+            (
+                "await $`/a/gray-comms hook --harness opencode`.quiet();",
+                "/a/gray-comms",
+            ),
+        ] {
+            assert_eq!(hook_program(text).unwrap(), PathBuf::from(program));
+        }
+        assert!(hook_program(r#"{"command": "gray-comms hook --harness claude"}"#).is_none());
+        assert!(hook_program("{}").is_none());
+    }
+}

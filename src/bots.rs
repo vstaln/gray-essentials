@@ -42,3 +42,32 @@ fn wanted(home: &Path) -> bool {
     let some = bots["bots"].as_object().is_some_and(|all| !all.is_empty());
     some && read(&home.join("plugins/lock.json"))["plugins"]["bots"].is_null()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_someone_with_a_bot_and_no_bots_plugin_gets_it() {
+        let home = tempfile::tempdir().unwrap();
+        let write = |file: &str, value: Value| {
+            let path = home.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, value.to_string()).unwrap();
+        };
+        assert!(!wanted(home.path()), "never had a bot");
+        write("bots/bots.json", json!({"port": 1, "bots": {}}));
+        assert!(!wanted(home.path()), "no bot left");
+        write(
+            "bots/bots.json",
+            json!({"bots": {"muse": {"name": "muse"}}}),
+        );
+        assert!(wanted(home.path()));
+        write(
+            "plugins/lock.json",
+            json!({"plugins": {"bots": {"enabled": false}}}),
+        );
+        assert!(!wanted(home.path()), "it is there already");
+    }
+}

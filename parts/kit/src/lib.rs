@@ -40,3 +40,36 @@ pub fn address_text(page: &str, part: &str) -> String {
         Err(_) => page.to_string(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_call_back_in_a_page_names_the_part() {
+        let mut page = json!({
+            "seen": ["page", "seen"],
+            "actions": [{"label": "Setup", "terminal": "gray comms setup"}],
+            "sections": [{"rows": [{
+                "title": "One", "toggle": ["page", "off"],
+                "actions": [{"label": "Drop", "argv": ["page", "drop", "1"]}],
+            }]}],
+            "live": {"argv": ["live"]},
+        });
+        address(&mut page, "memory");
+        assert_eq!(page["seen"], json!(["memory", "page", "seen"]));
+        let row = &page["sections"][0]["rows"][0];
+        assert_eq!(row["toggle"], json!(["memory", "page", "off"]));
+        assert_eq!(
+            row["actions"][0]["argv"],
+            json!(["memory", "page", "drop", "1"])
+        );
+        assert_eq!(page["live"]["argv"], json!(["memory", "live"]));
+        assert_eq!(page["actions"][0]["terminal"], "gray comms setup");
+    }
+
+    #[test]
+    fn text_that_is_no_page_stays_as_it_is() {
+        assert_eq!(address_text("no memory yet", "memory"), "no memory yet");
+    }
+}

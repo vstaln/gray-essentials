@@ -1,7 +1,7 @@
 name: test
 on:
   push:
-    branches: [main]
+    branches: [main, check-parts]
   pull_request:
 permissions:
   contents: read

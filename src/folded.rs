@@ -305,3 +305,135 @@ fn add(base: &mut Value, room: &Room) {
         }
     }
 }
+
+#[cfg(test)]
+const KNOWN: &[&str] = &[
+    "name",
+    "version",
+    "protocol",
+    "description",
+    "parts",
+    "sidecar_args",
+    "tools",
+    "commands",
+    "command_descriptions",
+    "turn_local",
+    "command_completions",
+    "completion",
+    "hooks",
+    "required_hooks",
+    "capabilities",
+    "pages",
+    "composer_actions",
+    "command_labels",
+    "composite_rows",
+    "subcommands",
+    "widget",
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn load(chosen: &[(&str, bool)], lock: Value) -> Folds {
+        let chosen = chosen.iter().map(|(n, on)| (n.to_string(), *on)).collect();
+        Folds::from(ALL, &chosen, &lock.to_string())
+    }
+
+    fn names(folds: &Folds) -> Vec<&str> {
+        folds.on.iter().map(|r| r.folded.name).collect()
+    }
+
+    #[test]
+    fn nothing_a_part_declares_is_lost() {
+        for folded in ALL {
+            let manifest = (folded.manifest)();
+            for key in manifest.as_object().unwrap().keys() {
+                assert!(
+                    KNOWN.contains(&key.as_str()),
+                    "{}: `{key}` is not carried into Essentials",
+                    folded.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_word_a_part_claims_reaches_it() {
+        for folded in ALL {
+            let manifest = (folded.manifest)();
+            let rows = folded.rows(&manifest);
+            let own = rows.iter().filter_map(|row| row["name"].as_str());
+            let claimed = manifest["subcommands"].as_array().into_iter().flatten();
+            for word in own.chain(claimed.filter_map(Value::as_str)) {
+                let owner = Folds::for_word(word).map(|(owner, _)| owner.name);
+                assert_eq!(owner, Some(folded.name), "gray essentials {word}");
+            }
+        }
+    }
+
+    #[test]
+    fn no_two_parts_share_a_name() {
+        let mut seen = std::collections::BTreeSet::new();
+        let own = crate::PARTS.iter().map(|p| p.name.to_string());
+        let folded = load(&[], json!({})).rows;
+        let folded = folded
+            .iter()
+            .map(|r| r["name"].as_str().unwrap().to_string());
+        for name in own.chain(folded) {
+            assert!(seen.insert(name.clone()), "two parts are called {name}");
+        }
+    }
+
+    #[test]
+    fn a_part_waits_while_its_old_plugin_is_installed() {
+        assert!(names(&load(&[], json!({}))).contains(&"memory"));
+        let lock = |entry: Value| json!({"schema": 1, "plugins": {"memory": entry}});
+        let waits = load(&[], lock(json!({"enabled": true})));
+        assert!(!names(&waits).contains(&"memory"));
+        assert!(waits.rows.iter().any(|r| r["name"] == "memory"));
+        for gone in [
+            json!({"enabled": false}),
+            json!({"enabled": true, "removed": true}),
+        ] {
+            assert!(names(&load(&[], lock(gone))).contains(&"memory"));
+        }
+    }
+
+    #[test]
+    fn switching_a_plugin_off_takes_everything_it_offers_away() {
+        let mut with = json!({"parts": [], "tools": [], "commands": []});
+        load(&[], json!({})).declare(&mut with);
+        assert!(
+            with["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t["name"] == "memory")
+        );
+        assert!(
+            with["subcommands"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("memory"))
+        );
+        assert_eq!(with["pages"][0]["argv"], json!(["memory", "page"]));
+
+        let mut without = json!({"parts": [], "tools": [], "commands": []});
+        load(&[("memory", false), ("learn", true)], json!({})).declare(&mut without);
+        assert!(
+            without["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|t| t["name"] != "memory")
+        );
+        assert!(
+            without["parts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["name"] == "memory")
+        );
+    }
+}
