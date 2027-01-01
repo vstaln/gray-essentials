@@ -39,7 +39,8 @@ fn read(path: &Path) -> Value {
 
 fn wanted(home: &Path) -> bool {
     let bots = read(&home.join("bots/bots.json"));
-    let some = bots["bots"].as_object().is_some_and(|all| !all.is_empty());
+    let some = bots["bots"].as_object().is_some_and(|all| !all.is_empty())
+        || std::fs::read_dir(home.join("mybots")).is_ok_and(|mut all| all.next().is_some());
     some && read(&home.join("plugins/lock.json"))["plugins"]["bots"].is_null()
 }
 
