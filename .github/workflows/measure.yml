@@ -1,0 +1,38 @@
+name: measure
+on: push
+permissions:
+  contents: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: before, ref: merge-stats, flags: ''}
+          - {name: after, ref: part-search, flags: ''}
+          - {name: after-small, ref: part-search, flags: 'CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_PANIC=unwind'}
+          - {name: after-lto, ref: part-search, flags: 'CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1'}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.ref }}', path: src}
+      - uses: actions/checkout@v4
+        with: {path: me}
+      - uses: dtolnay/rust-toolchain@stable
+        with: {targets: x86_64-unknown-linux-musl}
+      - run: sudo -n apt-get update && sudo -n apt-get install -y musl-tools
+      - run: env ${{ matrix.flags }} cargo build --release --locked --target x86_64-unknown-linux-musl
+        working-directory: src
+      - run: python3 me/measure.py src/target/x86_64-unknown-linux-musl/release/gray-essentials
+  separate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: me}
+      - env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          for x in gray-memory graysearch gray-mcp gray-comms gray-tasks gray-recall; do
+            mkdir -p old/$x; gh release download --repo vstaln/$x --pattern '*.tar.gz' --dir old/$x
+            tar -xzf old/$x/*.tar.gz -C old/$x; ls -l old/$x/*.tar.gz
+          done
+          python3 me/measure.py $(find old -path '*x86_64-unknown-linux-musl/*' -type f)
