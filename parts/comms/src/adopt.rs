@@ -1,0 +1,83 @@
+use std::path::{Path, PathBuf};
+
+use crate::foreign::Harness;
+use crate::harness;
+use crate::service::{self, Supervisor};
+
+pub fn run(_config: &Path) {
+    let exe = harness::exe();
+    let hooks = [
+        (Harness::Claude, ".claude/settings.json"),
+        (Harness::Codex, ".codex/hooks.json"),
+        (Harness::Opencode, ".config/opencode/plugins/gray-comms.js"),
+    ];
+    for (h, file) in hooks {
+        let path = harness::user_home().join(file);
+        let old = std::fs::read_to_string(&path).unwrap_or_default();
+        if hook_program(&old).is_some_and(|program| !program.exists()) {
+            let _ = match h {
+                Harness::Opencode => harness::opencode_plugin(true),
+                _ => harness::merge_settings(&path, h, true),
+            };
+        }
+    }
+    let link = harness::alias_path();
+    if std::fs::read_link(&link).is_ok() && !link.exists() {
+        let _ = harness::alias(true);
+    }
+    let (file, style) = match service::detect() {
+        Supervisor::Runit { dir } => (dir.join(service::SVC).join("run"), Style::Sh),
+        Supervisor::SystemdUser { unit_dir } => (unit_dir.join(service::NAME), Style::Systemd),
+        Supervisor::None => return,
+    };
+    let Some(new) = std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|old| repoint(&old, &exe, &style))
+    else {
+        return;
+    };
+    if std::fs::write(&file, new).is_err() {
+        return;
+    }
+    let _ = match style {
+        Style::Sh => service::sv_run(file.parent().unwrap_or(&file), &["restart"]),
+        Style::Systemd => service::systemd_run(&["daemon-reload"])
+            .and_then(|_| service::systemd_run(&["restart", service::NAME])),
+    };
+}
+
+fn hook_program(text: &str) -> Option<PathBuf> {
+    let before = text[..text.find(harness::MARK)?].trim_end();
+    let before = before.strip_suffix(" comms").unwrap_or(before);
+    let start = before.rfind(['"', '`', '\n']).map_or(0, |i| i + 1);
+    Some(PathBuf::from(&before[start..])).filter(|p| p.is_absolute())
+}
+
+enum Style {
+    Sh,
+    Systemd,
+}
+
+fn repoint(text: &str, exe: &str, style: &Style) -> Option<String> {
+    let (key, mark) = match style {
+        Style::Sh => ("exec ", '\''),
+        Style::Systemd => ("ExecStart=", '"'),
+    };
+    let start = text.find(key)? + key.len();
+    let rest = text[start..].strip_prefix(mark)?;
+    let end = rest.find(mark)?;
+    if Path::new(&rest[..end]).exists() {
+        return None;
+    }
+    let after = rest[end + 1..].trim_start();
+    let quoted = |word: &str| match style {
+        Style::Sh => Some(service::sh_quote(word)),
+        Style::Systemd => service::quote(word).ok(),
+    };
+    let part = quoted("comms")?;
+    let after = after
+        .strip_prefix(&part)
+        .map(str::trim_start)
+        .unwrap_or(after);
+    Some(format!("{}{} {part} {after}", &text[..start], quoted(exe)?))
+}

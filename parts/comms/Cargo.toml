@@ -1,0 +1,29 @@
+[package]
+name = "gray-comms"
+version = "0.1.9"
+edition = "2021"
+rust-version = "1.89"
+license = "MIT"
+publish = false
+description = "Cross-agent message mesh for gray: rooms, DMs, presence over a tiny TCP daemon"
+
+[lib]
+name = "gray_comms"
+path = "src/lib.rs"
+
+[dependencies]
+gray-part = { path = "../kit" }
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+crossterm = "0.28"
+ratatui = "0.29"
+rusqlite = { version = "0.40.2", features = ["bundled", "fallible_uint"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
