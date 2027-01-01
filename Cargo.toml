@@ -28,6 +28,9 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 
 [profile.release]
 strip = true
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
 
 # Dev builds: full DWARF bloats the binary and every edit pays the link.
 # Line tables keep file:line in panics and backtraces; deps carry none
