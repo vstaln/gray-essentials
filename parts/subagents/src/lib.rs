@@ -122,6 +122,8 @@ enum Action {
         running: bool,
     },
     #[command(hide = true)]
+    Team,
+    #[command(hide = true)]
     Menu,
     #[command(hide = true)]
     Open { target: String },
@@ -355,7 +357,7 @@ pub(crate) fn backend(
         "elif action=='status': result=ns['status_job'](args.get('run_id'),(args.get('session') or {}).get('id',''),bool(args.get('all')))\n",
         "elif action=='view': result=ns['view_transcript'](args.get('run_id'),args.get('lines'),args.get('fetch',True))\n",
         "elif action=='stop': result=ns['stop_job'](args.get('run_id'),(args.get('session') or {}).get('id',''),bool(args.get('global')))\n",
-        "elif action=='steer': result=ns['steer_job'](args['run_id'],args['message'],(args.get('session') or {}).get('id',''),bool(args.get('files')))\n",
+        "elif action=='steer': result=ns['steer_job'](args['run_id'],args['message'],(args.get('session') or {}).get('id',''),bool(args.get('files')),bool(args.get('user')))\n",
         "elif action=='wake': result=ns['wake_run'](args['run_id'],args['message'])\n",
         "elif action=='set': result=ns['set_run'](args['run_id'],args.get('model'),args.get('effort'),(args.get('session') or {}).get('id',''))\n",
         "elif action=='adopt': result=ns['adopt_runs'](args['source'],args['session']['id'],args.get('before_ms'))\n",
@@ -1017,7 +1019,7 @@ pub(crate) fn chat(
         )
     });
     let steer = |rid: &str| {
-        let mut args = json!({"run_id": rid, "message": text, "files": !files.is_empty()});
+        let mut args = json!({"run_id": rid, "message": text, "files": !files.is_empty(), "user": sid.is_none()});
         if let Some(id) = sid.filter(|s| !s.is_empty()) {
             args["session"] = json!({"id": id});
         }
@@ -1908,6 +1910,7 @@ fn execute(action: Action, session: Option<&Value>) -> Result<Value> {
             backend("set", args, None, None)
         }
         Action::Entries { all, running } => entries_json(all, running),
+        Action::Team => team_tasks::overview(&owner_session(None).unwrap_or_default()),
         Action::Menu => menu(),
         Action::Open { target } => open(&target),
         Action::Status {
@@ -2155,7 +2158,7 @@ fn sidecar() -> Result<()> {
 fn preprocess(mut argv: Vec<String>) -> Vec<String> {
     const VERBS: &[&str] = &[
         "settings", "run", "steer", "status", "view", "stop", "widget", "manifest", "menu", "open",
-        "entries", "help", "places", "set",
+        "entries", "help", "places", "set", "team",
     ];
     if argv.len() == 2 && !argv[1].starts_with('-') && !VERBS.contains(&argv[1].as_str()) {
         argv.insert(1, "open".to_string());

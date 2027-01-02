@@ -2939,17 +2939,17 @@ def check_messages(me, cost):
                          " put what is left in the result of your task or in your final answer")
 
 
-def log_message(team, me, to, text, got):
+def log_message(team, me, to, text, got, user=False):
     path = messages_path(team)
     path.parent.mkdir(parents=True, exist_ok=True)
     row = {"at": round(time.time(), 3), "from": run_handle(me) if me else "", "run": me["run_id"] if me else "",
-           "to": to, "got": got, "text": text}
+           "to": to, "got": got, "text": text, "user": user}
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as stream:
         stream.write(json.dumps(row) + "\n")
 
 
-def tell_team(me, message, sid, files):
+def tell_team(me, message, sid, files, user):
     team = team_of(me) if me else owner_session(sid)
     if not team or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", team):
         raise ValueError("there is no team here: start subagents first")
@@ -2969,7 +2969,7 @@ def tell_team(me, message, sid, files):
         job["noticed"] = False
         write_job(job)
         log_event(job["run_id"], "steered", queued=len(job["steer_queue"]), message=dig(text))
-    log_message(team, me, EVERYONE, message, [j["run_id"] for j in busy])
+    log_message(team, me, EVERYONE, message, [j["run_id"] for j in busy], user)
     now = "Sent to " + ", ".join(run_handle(j) for j in busy) if busy else "Nobody is working right now"
     return {"content": f"{now}. Anyone who starts or goes on later reads it then.", "queued": 0}
 
@@ -3137,7 +3137,7 @@ def adopt_runs(source, sid, before_ms):
     return {"done": True, "adopted": adopted}
 
 
-def steer_job(rid, message, sid="", files=False):
+def steer_job(rid, message, sid="", files=False, user=False):
     """Queue a follow-up into the child's own session. A running job hands the
     message to the live child on its stdin, injected at its next model step; a
     message no turn consumed becomes a resume phase. Finished jobs are revived
@@ -3150,7 +3150,7 @@ def steer_job(rid, message, sid="", files=False):
     with registry():
         sweep()
         if rid == EVERYONE:
-            return tell_team(me, message, sid, files)
+            return tell_team(me, message, sid, files, user)
         if me is not None and rid == "parent" and not me.get("parent_run"):
             check_messages(me, 1)
             sent = tell_chat(me, message)
@@ -3159,13 +3159,12 @@ def steer_job(rid, message, sid="", files=False):
         job = read_job(me["parent_run"]) if me is not None and rid == "parent" else find_run(rid, me)
         if me is not None and job["run_id"] == me["run_id"]:
             raise ValueError("that is you: name a teammate or 'parent'")
-        adopted_from = None
+        adopted_from, said = None, message
         ours = me is not None and team_of(job) == team_of(me)
         if ours:
             if job["status"] == "stopped" and job.get("parent_run") != me["run_id"]:
                 raise ValueError(f"{run_handle(job)} was stopped, and only whoever started it can resume it")
             check_messages(me, 1)
-            said = message
             message = f"\u21b3 from {run_handle(me)}\n{message}"
         elif not in_scope(job, scope, cwd):
             if not owner_ended(job):
@@ -3178,8 +3177,8 @@ def steer_job(rid, message, sid="", files=False):
             raise ValueError(f"{run_handle(job)} runs on {job['host']} and cannot read files on this "
                              "computer: copy them there first and name the path in the message")
         reply = deliver(job, message, adopted_from, sid)
-        if ours:
-            log_message(team_of(me), me, run_handle(job), said, [job["run_id"]])
+        if ours or me is None and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", team_of(job)):
+            log_message(team_of(job), me, run_handle(job), said, [job["run_id"]], user)
     return reply
 
 
