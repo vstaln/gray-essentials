@@ -942,6 +942,7 @@ dependencies = [
  "gray-recall",
  "gray-search",
  "gray-session",
+ "gray-subagents",
  "gray-tasks",
  "ignore",
  "image",
@@ -1052,6 +1053,20 @@ name = "gray-session"
 version = "0.2.0"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "gray-subagents"
+version = "0.6.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "crossterm",
+ "ratatui",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

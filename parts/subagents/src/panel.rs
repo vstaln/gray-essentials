@@ -7,8 +7,8 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use serde_json::{Value, json};
 
+use crate::widget::{AgentRow, AgentState, quota_note};
 use crate::{Entry, backend, chat, collect_entries, home, menu_order, owner_session, settings};
-use gray_subagents::widget::{AgentRow, AgentState, quota_note};
 
 #[derive(Clone, Copy)]
 struct Theme {

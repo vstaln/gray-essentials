@@ -1,13 +1,8 @@
-<p align="center">
-  <img src="assets/gray-logo.svg" alt="gray" width="96">
-</p>
-<h1 align="center">gray-subagents</h1>
-<p align="center">Detached background agent runs with an interactive Agents view — steerable and resumable.</p>
-<p align="center">
-  <a href="https://github.com/vstaln/gray-subagents/blob/main/LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
-  <img alt="gray plugin" src="https://img.shields.io/badge/gray-plugin-7aa2f7.svg">
-  <img alt="rust" src="https://img.shields.io/badge/built%20with-rust-orange.svg">
-</p>
+# subagents
+
+A part of gray-essentials, on by default. Turn it off with
+`gray plugin disable essentials/subagents`. It was the plugin `gray-subagents`;
+while that is still installed this part waits, so nothing runs twice.
 
 Subagents for gray: background agent runs driven by plain Bash commands, with
 an interactive `/subagents` Agents view. The CLI and row renderer are Rust;
@@ -16,11 +11,8 @@ binary. Runs are detached OS processes (`gray -p --json` children with their
 own supervisor): they keep going if the parent session or terminal exits, and
 any later session can inspect, steer, or stop them.
 
-> **v0.5.0 — `gray-narrow` is folded in.** Capability narrowing ships inside
-> this plugin: the `narrow_delegate` tool, `tool/before` grant enforcement
-> and `gray subagents run --tools` all work with no separate install. If you have
-> standalone `gray-narrow` installed, uninstall it — running both registers
-> `narrow_delegate` twice.
+`gray-narrow` is included: the `narrow_delegate` tool, `gray narrow` and
+`gray subagents run --tools` need no separate install.
 
 ## What works
 
@@ -28,7 +20,6 @@ any later session can inspect, steer, or stop them.
 - Running markers, finished entries, two-line activity rows, tree connectors,
   and bounded overflow. No persistent above-editor block.
 - Read-only status and transcript views can run while Gray is mid-turn.
-- Bash-only model interface: the installed plugin advertises **zero tools**.
 - CLI launch/status/stop/steer/settings.
 - Per-delegation model & effort: `run --model PROVIDER/MODEL --effort LEVEL`,
   and per-item `model`/`effort` in batch tasks. Precedence: task field → run
@@ -89,27 +80,6 @@ any later session can inspect, steer, or stop them.
 - `/subagent settings` and `/subagents settings` command handling and completion
   with the host bridge. Settings currently prints JSON and accepts flags;
   it is not an interactive picker.
-
-## Build and install locally
-
-The host pieces this needs (plugin `subcommands`, the native Agents picker,
-`prompt/context`) are merged in current gray — two commands set it up:
-
-```sh
-cd ~/grayplugins/gray-subagents
-cargo build --release
-gray plugin install "$PWD/target/release/gray-subagents"
-```
-
-Registration references the built binary: keep it at a stable path. This is
-**local registration**, not download-by-name. No remote release/index has been
-published. To update after a rebuild, `cargo build --release` again — the
-registered path picks the new binary up directly.
-
-The host registers its command and zero-tool sidecar under
-`$GRAY_HOME/plugins`. The plugin stays out of Gray's dependency graph and owns
-the row layout used by the picker and status views. It does not register a
-persistent widget.
 
 ## Commands (callable by the parent through Bash)
 
@@ -236,7 +206,7 @@ rather than estimated.
 For a deterministic snapshot using the actual Rust renderer:
 
 ```sh
-~/grayplugins/gray-subagents/target/debug/gray-subagents widget --demo
+gray subagents widget --demo
 ```
 
 Demo values are fixtures, never presented as actual jobs; the standalone
@@ -258,40 +228,22 @@ a host widget.
 - Timeout/cancellation do not undo side effects. Default timeout: 600 seconds;
   default concurrency: 4 (launches past it queue); combined output ceiling:
   256 KiB.
-- `GRAY_SUBAGENTS_BIN` chooses a child executable when using the standalone
-  plugin. Bridged Gray commands supply their own executable via `GRAY_BIN`.
+- `GRAY_SUBAGENTS_BIN` chooses the Gray that children run. Without it they use
+  `GRAY_BIN`, which Gray sets.
 - Run records contain prompts/output and persist in private mode-0600 JSON files
   under `$GRAY_HOME/subagents/runs`. No automatic retention cleanup yet.
-- The old `mod` is retained as embedded supervisor source and for its Python
-  regression suite; **install the Rust executable, not `mod`**. Its legacy tool
-  interface is not the interface exposed by the native plugin.
+- `mod` is the supervisor, in Python. It is built into the program.
 
-## Verification
+## Tests
 
-```sh
-cd ~/grayplugins/gray-subagents
-cargo test
-cargo fmt --check
-python3 -m unittest discover -s tests -v
-
-cd <gray-checkout-with-host-bridge>
-GRAY_WIDGET_TEST_BIN=~/grayplugins/gray-subagents/target/debug/gray-subagents \
-  CARGO_BUILD_JOBS=4 cargo test -p gray --lib
-./target/debug/gray plugin check ~/grayplugins/gray-subagents/target/debug/gray-subagents
-```
-
-The host paint test launches the real plugin binary, parses its snapshot, and
-checks Ratatui cells and shimmer spans. A real PTY check also verified the tree
-above an editable draft and `/subagent settings`, using explicit demo fixtures.
-
-Full host workspace verification currently fails in the copied pre-existing
-`gray-tools` test `fuzzy_edit_does_not_redirect_an_exact_sibling`; that subsystem
-was not changed for this feature. Do not claim a clean workspace-wide result.
+`tests/subagents.rs` at the top of the repo runs the real program.
+`python3 -m unittest discover -s parts/subagents/tests` runs the supervisor's
+own tests.
 
 ## Attribution
 
 The tree layout and grouping logic are adapted under MIT from
-@gotgenes/pi-subagents — see THIRD_PARTY_NOTICES.md and LICENSE.
+@gotgenes/pi-subagents — see THIRD_PARTY_NOTICES.md.
 
 ## Folded in: subagent tools
 
@@ -312,7 +264,3 @@ subagent API (MIT-licensed; no prime-agent code is copied):
 - `subagent_stop {name}` — stop a run (foreign workers included).
 - `subagent_note {message}` — append to `~/.gray/subagents/notes/<sid>.md`
   and deliver upward via `host/say` when granted.
-
----
-Part of the [gray](https://github.com/vstaln/gray) plugin ecosystem —
-the open-source AI agent harness. <https://gray.alignment.id>

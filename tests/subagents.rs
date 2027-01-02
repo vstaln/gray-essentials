@@ -1,7 +1,8 @@
 use std::process::Command;
 
 fn bin() -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_gray-subagents"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_gray-essentials"));
+    cmd.arg("subagents");
     // The suite may run inside a subagent or a live session: every GRAY_* var
     // the caller exports (session id, model, recursion guards, binary and
     // provider overrides) must not leak into the binary, since the tests

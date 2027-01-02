@@ -2421,7 +2421,7 @@ def narrow_plan(rid, tools_csv, approve):
     binary = narrow_bin()
     if not binary:
         return {"error": "gray-narrow is not installed; cannot narrow a child's tool grant"}
-    argv = [binary, "plan", "--via", "subagents", "--run-id", rid]
+    argv = [binary, "narrow", "plan", "--via", "subagents", "--run-id", rid]
     if tools_csv:
         argv += ["--request", tools_csv]
     if approve:

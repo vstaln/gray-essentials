@@ -17,6 +17,16 @@ pub struct Folded {
 
 pub const ALL: &[Folded] = &[
     Folded {
+        name: "subagents",
+        words: &["narrow"],
+        default: true,
+        description: "background agents that work in parallel and message each other",
+        leads: true,
+        manifest: gray_subagents::manifest,
+        main: gray_subagents::run,
+        idle: || false,
+    },
+    Folded {
         name: "search",
         words: &["browse", "searchapi", "web"],
         default: true,
