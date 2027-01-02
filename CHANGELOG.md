@@ -5,6 +5,11 @@
 ### Added
 - **The `stats` plugin is part of essentials.** `/observe` shows a log of turns and tool calls, and `/stamps` shows how long they took. Both are off until you run `gray plugin enable essentials/observe` or `essentials/stamp`; if you had `stats`, updating turns them on for you. Its `/usage` and `/tokens` are `/cost` here, with the same numbers from the same files. Both records stayed empty in the old plugin, because it never asked Gray for the events; here they fill up.
 
+## [0.8.0] - 2027-01-02
+
+### Added
+- **The model can clear old command output from its own context.** It writes down what it still needs, and the rest is no longer sent to it, though it can read any of it back. A line under a command's output tells it when there is a lot to clear. This is off unless you turn it on with `gray plugin enable essentials/self-memory`. It does nothing on Claude models, which lose their earlier thinking when older messages change. Needs the Gray release after 0.3.0.
+
 ## [0.7.0] - 2026-12-27
 
 ### Added
