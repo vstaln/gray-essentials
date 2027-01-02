@@ -57,7 +57,10 @@ gray subagents settings [--model PROVIDER/MODEL] [--effort LEVEL]
   A run on another computer cannot start subagents.
 - Subagents of one chat work as a team: each sees the others' names and tasks
   and messages any of them with `subagent_message`; `parent` reaches whoever
-  started it. The message arrives headed `↳ from NAME`.
+  started it, and `team` everyone. The message arrives headed `↳ from NAME`.
+- A message to `team` reaches those at work at their next step. Those that
+  start or go on later find it in their context for a day. One subagent can
+  send 30 messages, and one to `team` counts as 5.
 - `set` changes a run's model or effort from its next turn.
 - `steer` (and `subagent_message`) on a running run writes the message into
   the live child's stdin: it lands at the child's next model step, not at

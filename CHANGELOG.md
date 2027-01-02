@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Write to all subagents of a chat at once.** `subagent_message` with the name `team` reaches everyone at work, from the chat or from one of them, and those that start later read it too. Each subagent can send 30 messages, and one to everyone counts as 5, so that they work more than they talk.
 - **Subagents can split a job from one task list.** The chat adds tasks and says which come after which; each subagent takes one, and finishing it hands over the next with the results it builds on. If a subagent stops halfway, its task is free again.
 - **Subagents are part of essentials.** `/subagents`, `gray subagents`, `gray narrow`, the agent tools, your settings and your past runs work as before. The separate `subagents` plugin is no longer needed; while it is installed, this part waits. Turn it off with `gray plugin disable essentials/subagents`.
 - **The `stats` plugin is part of essentials.** `/observe` shows a log of turns and tool calls, and `/stamps` shows how long they took. Both are off until you run `gray plugin enable essentials/observe` or `essentials/stamp`; if you had `stats`, updating turns them on for you. Its `/usage` and `/tokens` are `/cost` here, with the same numbers from the same files. Both records stayed empty in the old plugin, because it never asked Gray for the events; here they fill up.
