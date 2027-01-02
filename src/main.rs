@@ -4,6 +4,7 @@ mod btw;
 mod cd;
 mod chats;
 mod copy;
+mod create;
 mod detect;
 mod diff;
 mod export;
@@ -174,6 +175,11 @@ const PARTS: &[parts::Part] = &[
         name: self_control::PART,
         default: true,
         description: "let the agent change its model, effort, context and plugins",
+    },
+    parts::Part {
+        name: create::PART,
+        default: true,
+        description: "make plugins for Gray in the chat, with /create or when the agent needs one",
     },
     parts::Part {
         name: "check-work",
@@ -369,6 +375,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "/diff",
         "show uncommitted changes, new files included",
     ),
+    (
+        create::PART,
+        create::COMMAND,
+        "make a new tool, command or page for Gray from a description",
+    ),
     ("fork", "/fork", "branch this chat and keep the original"),
     (
         "worktree",
@@ -488,6 +499,9 @@ fn tool_defs(parts: &parts::Parts) -> Vec<Value> {
     }
     if parts.on(self_control::PART) {
         tools.push(self_control::tool_def());
+    }
+    if parts.on(create::PART) {
+        tools.push(create::tool_def());
     }
     if parts.on("self-memory") {
         tools.push(self_memory::tool_def());
@@ -807,6 +821,9 @@ fn command_run(
     }
     if name == "/diff" && parts.on("diff") {
         return diff::command(&session_cwd(params), &argv);
+    }
+    if name == create::COMMAND && parts.on(create::PART) {
+        return create::command(params, &argv);
     }
     if name == "/fork" && parts.on("fork") {
         return fork::command(params);
@@ -1159,6 +1176,8 @@ fn handle(
                 skills::tool_call(name, params)
             } else if name == self_control::TOOL && enabled.on(self_control::PART) {
                 self_control::tool_call(host, params)
+            } else if name == create::TOOL && enabled.on(create::PART) {
+                create::tool_call(params)
             } else if scaffold::is_tool(name) && enabled.on("scaffold") {
                 scaffold::tool_call(name, params)
             } else if name == self_memory::TOOL_NAME && enabled.on("self-memory") {
@@ -1404,7 +1423,8 @@ mod tests {
                 "skill",
                 "skills_search",
                 "skills_install",
-                "self_control"
+                "self_control",
+                "create"
             ]
         );
         assert!(m["command_completions"]["/skills"].is_array());
