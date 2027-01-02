@@ -14,6 +14,8 @@ mod narrow;
 pub mod narrow_lib;
 mod panel;
 mod runs;
+#[path = "mods/swarm.rs"]
+mod swarm;
 #[path = "mods/team_tasks.rs"]
 mod team_tasks;
 pub mod widget;
@@ -471,7 +473,7 @@ pub(crate) fn backend(
     Ok(serde_json::from_slice(&out.stdout)?)
 }
 pub fn manifest() -> Value {
-    let mut m = json!({"name":"subagents","version":env!("CARGO_PKG_VERSION"),"protocol":"1.1","widget":true,"tools":[],"capabilities":["widget.override","host.say"],"completion":[{"arg":"run","description":"start a named subagent run"},{"arg":"status","description":"list this session's runs, or show one"},{"arg":"view","description":"transcript tail of a run"},{"arg":"steer","description":"message a run; resumes a finished one"},{"arg":"set","description":"change a run's model or effort"},{"arg":"stop","description":"cancel a run, or all of this session's"},{"arg":"places","description":"computers runs can be sent to"},{"arg":"settings","description":"default model, effort, context, concurrency"}],"commands":["/subagents"],"command_descriptions":{"/subagents":"launch and manage subagents"},"hooks":["prompt/context","tool/before"],"subcommands":["subagents"],"turn_local":{"/subagents":["","status","view"]}});
+    let mut m = json!({"name":"subagents","version":env!("CARGO_PKG_VERSION"),"protocol":"1.1","widget":true,"tools":[],"capabilities":["widget.override","host.say"],"completion":[{"arg":"run","description":"start a named subagent run"},{"arg":"status","description":"list this session's runs, or show one"},{"arg":"view","description":"transcript tail of a run"},{"arg":"steer","description":"message a run; resumes a finished one"},{"arg":"set","description":"change a run's model or effort"},{"arg":"stop","description":"cancel a run, or all of this session's"},{"arg":"places","description":"computers runs can be sent to"},{"arg":"settings","description":"default model, effort, context, concurrency"}],"commands":["/subagents","/swarm"],"command_descriptions":{"/subagents":"launch and manage subagents","/swarm":"split a job between several subagents and check the result"},"hooks":["prompt/context","tool/before"],"subcommands":["subagents"],"turn_local":{"/subagents":["","status","view"]}});
     // Folded-in surfaces ride this manifest too: gray-narrow's tools
     // (narrow_delegate) plus the subagent_* model-facing tools.
     let mut tools: Vec<Value> = narrow::manifest_narrow()
@@ -2097,6 +2099,11 @@ fn sidecar() -> Result<()> {
                 let args = req["params"]["argv"]
                     .as_array()
                     .context("command argv must be an array")?;
+                if req["params"]["name"] == "/swarm" {
+                    println!("{}", json!({"id": req["id"], "result": swarm::start(args)}));
+                    io::stdout().flush()?;
+                    continue;
+                }
                 let mut argv = vec!["gray-subagents".to_string()];
                 argv.extend(args.iter().filter_map(|v| v.as_str().map(str::to_owned)));
                 if argv.len() == 1 {
