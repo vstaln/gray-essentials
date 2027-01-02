@@ -9,7 +9,12 @@ description = "Gray essentials: UX bundle, vim mode, themes, permissions, questi
 name = "gray-essentials"
 path = "src/main.rs"
 
+[workspace]
+members = ["parts/*"]
+
 [dependencies]
+gray-memory = { path = "parts/memory" }
+gray-part = { path = "parts/kit" }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 fancy-regex = "0.14"
@@ -23,6 +28,9 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 
 [profile.release]
 strip = true
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
 
 # Dev builds: full DWARF bloats the binary and every edit pays the link.
 # Line tables keep file:line in panics and backtraces; deps carry none
