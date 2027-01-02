@@ -760,6 +760,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "gray-connect"
+version = "0.1.1"
+dependencies = [
+ "anyhow",
+ "crossterm",
+ "ratatui",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gray-essentials"
 version = "0.8.0"
 dependencies = [
@@ -767,6 +778,7 @@ dependencies = [
  "crossterm",
  "fancy-regex",
  "gray-comms",
+ "gray-connect",
  "gray-mcp",
  "gray-memory",
  "gray-part",
