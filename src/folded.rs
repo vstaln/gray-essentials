@@ -225,7 +225,7 @@ impl Folds {
     }
 }
 
-fn still_installed(lock: &Value, name: &str) -> bool {
+pub fn still_installed(lock: &Value, name: &str) -> bool {
     let entry = &lock["plugins"][name];
     entry.is_object() && entry["enabled"] != false && entry["removed"] != true
 }

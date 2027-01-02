@@ -457,7 +457,7 @@ const COMMAND_COMPLETIONS: &[(&str, &str, &[&str])] = &[
     (
         "secrets",
         "/secrets",
-        &["set", "rm", "list", "exec", "elevate-setup"],
+        &["set", "rm", "list", "host", "exec", "elevate-setup"],
     ),
     (
         "permissions",
