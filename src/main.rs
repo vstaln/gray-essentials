@@ -32,6 +32,7 @@ mod setup;
 mod skills;
 mod sources;
 mod state;
+mod stats;
 mod status_command;
 mod suggest;
 mod templates;
@@ -284,6 +285,16 @@ const PARTS: &[parts::Part] = &[
         description: "token usage and cost figures",
     },
     parts::Part {
+        name: "observe",
+        default: false,
+        description: "keep a log of every turn and tool call, read with /observe",
+    },
+    parts::Part {
+        name: "stamp",
+        default: false,
+        description: "time turns and tools, read with /stamps",
+    },
+    parts::Part {
         name: "usage-warn",
         default: true,
         description: "warn at 75, 90 and 95 percent of a usage limit",
@@ -291,6 +302,12 @@ const PARTS: &[parts::Part] = &[
 ];
 
 const COMMANDS: &[(&str, &str, &str)] = &[
+    (
+        "observe",
+        "/observe",
+        "show today's log of turns and tool calls",
+    ),
+    ("stamp", "/stamps", "show how long turns and tools took"),
     (
         "quality-of-life",
         "/essentials",
@@ -543,8 +560,14 @@ fn manifest(parts: &parts::Parts) -> Value {
         || parts.on("usage-warn")
         || parts.on("chats")
         || parts.on("keep-awake")
+        || parts.on("observe")
+        || parts.on("stamp")
     {
         hooks.push("turn_end");
+    }
+    // Gray sends an event only to a plugin that lists it here.
+    if parts.on("observe") || parts.on("stamp") {
+        hooks.extend(["pre_tool", "post_tool"]);
     }
     if parts.on("chats") || parts.on("keep-awake") {
         hooks.push("agent/before_start");
@@ -567,9 +590,16 @@ fn manifest(parts: &parts::Parts) -> Value {
     if parts.on("self-memory") {
         hooks.push("context/trim");
     }
-    if ["skills", "secrets", "ambition", "customize", "check-work"]
-        .iter()
-        .any(|part| parts.on(part))
+    if [
+        "skills",
+        "secrets",
+        "ambition",
+        "customize",
+        "check-work",
+        "stamp",
+    ]
+    .iter()
+    .any(|part| parts.on(part))
     {
         hooks.push("prompt/context");
     }
@@ -782,6 +812,7 @@ fn command_run(
     let session = params["session"]["id"].as_str().unwrap_or("").to_string();
     let words: Vec<&str> = argv.iter().map(String::as_str).collect();
     match name {
+        "/observe" | "/stamps" => return stats::command(name, params),
         "/cost" if parts.on("usage") => return usage::usage_command(&argv),
         "/copy" if parts.on("copy") => return copy::copy_command_with(&session, &argv),
         "/chats" if parts.on("chats") => return chats::command(&session, &words),
@@ -1044,6 +1075,11 @@ fn handle(
             {
                 texts.push(listing);
             }
+            if enabled.on("stamp")
+                && let Some(line) = stats::prompt_context(params)
+            {
+                texts.push(line);
+            }
             json!({"id": id, "result": {"text": texts.join("
 
 ")}})
@@ -1122,6 +1158,7 @@ fn sidecar(enabled: Arc<parts::Parts>) {
         }
         let Some(id) = v.get("id").cloned() else {
             if method == "event/notify" {
+                stats::on_event(&params, &enabled);
                 let host = host.clone();
                 let enabled = Arc::clone(&enabled);
                 workers.push(std::thread::spawn(move || {
@@ -1263,5 +1300,27 @@ mod tests {
             ["secret_request", "skill", "skills_search", "skills_install",]
         );
         assert!(m["command_completions"]["/skills"].is_array());
+    }
+
+    #[test]
+    fn records_are_off_by_default_and_ask_for_every_event_when_on() {
+        let off = manifest(&parts::Parts::with(&["usage"]));
+        assert!(
+            !off["hooks"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("pre_tool"))
+        );
+        for (part, command) in [("observe", "/observe"), ("stamp", "/stamps")] {
+            assert!(PARTS.iter().any(|p| p.name == part && !p.default));
+            let on = manifest(&parts::Parts::with(&[part]));
+            assert_eq!(on["commands"], json!([command]));
+            for hook in ["pre_tool", "post_tool", "turn_end"] {
+                assert!(
+                    on["hooks"].as_array().unwrap().contains(&json!(hook)),
+                    "{part} needs {hook}"
+                );
+            }
+        }
     }
 }
