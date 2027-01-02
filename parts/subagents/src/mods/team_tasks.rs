@@ -36,6 +36,12 @@ struct Task {
     refused: Vec<String>,
 }
 
+#[derive(Serialize, Deserialize, Default)]
+struct List {
+    tasks: Vec<Task>,
+    waiting: Vec<String>,
+}
+
 struct Caller {
     list: String,
     run: String,
@@ -76,11 +82,11 @@ fn lock(list: &str) -> Result<File> {
     Ok(held)
 }
 
-fn load(path: &Path) -> Result<Vec<Task>> {
+fn load(path: &Path) -> Result<List> {
     match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
             .with_context(|| format!("the task list {} is damaged", path.display())),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(List::default()),
         Err(e) => Err(e.into()),
     }
 }
@@ -134,6 +140,50 @@ fn release(t: &mut Task) {
     t.state = State::Open;
     t.owner.clear();
     t.run.clear();
+}
+
+fn hand_out(list: &mut List) -> Vec<String> {
+    let mut given = Vec::new();
+    if list.tasks.iter().all(|t| t.state == State::Done) {
+        list.waiting.clear();
+    }
+    for run in std::mem::take(&mut list.waiting) {
+        let Some(id) = next_for(&list.tasks, &run) else {
+            list.waiting.push(run);
+            continue;
+        };
+        let title = list.tasks[id - 1].title.clone();
+        let message = format!(
+            "\u{21b3} from the task list\n#{id} {title} is ready, and it is yours now. Call subagent_tasks with take to read it."
+        );
+        if crate::backend(
+            "wake",
+            json!({"run_id": run, "message": message}),
+            None,
+            None,
+        )
+        .is_err()
+        {
+            continue;
+        }
+        let name = job_record(&run).and_then(|job| job["name"].as_str().map(str::to_string));
+        let t = &mut list.tasks[id - 1];
+        t.state = State::Taken;
+        t.owner = name.unwrap_or_else(|| run.clone());
+        t.run = run;
+        given.push(format!("#{id} went to {}, who was waiting.", t.owner));
+    }
+    given
+}
+
+pub fn hand_out_for(list: &str) -> Result<()> {
+    let list = sanitize(list);
+    let path = file(&list, "json")?;
+    let _held = lock(&list)?;
+    let mut tasks = load(&path)?;
+    free_abandoned(&mut tasks.tasks);
+    hand_out(&mut tasks);
+    crate::write_atomic(&path, &serde_json::to_vec(&tasks)?)
 }
 
 fn blockers(tasks: &[Task], t: &Task) -> Vec<String> {
@@ -235,7 +285,17 @@ fn add(tasks: &mut Vec<Task>, args: &Value) -> Result<String> {
     Ok(format!("Added:\n{}", added.join("\n")))
 }
 
-fn take(tasks: &mut [Task], me: &Caller, wanted: Option<usize>) -> Result<String> {
+fn next_for(tasks: &[Task], run: &str) -> Option<usize> {
+    let free = |t: &&Task| {
+        t.state == State::Open
+            && !t.refused.iter().any(|r| r == run)
+            && blockers(tasks, t).is_empty()
+    };
+    tasks.iter().find(free).map(|t| t.id)
+}
+
+fn take(list: &mut List, me: &Caller, wanted: Option<usize>) -> Result<String> {
+    let tasks = &mut list.tasks;
     if let Some(held) = holding(tasks, me) {
         ensure!(
             wanted.is_none_or(|id| id == held),
@@ -256,26 +316,28 @@ fn take(tasks: &mut [Task], me: &Caller, wanted: Option<usize>) -> Result<String
             id
         }
         None => {
-            let free = |t: &&Task| {
-                t.state == State::Open
-                    && !t.refused.contains(&me.run)
-                    && blockers(tasks, t).is_empty()
-            };
-            let Some(t) = tasks.iter().find(free) else {
+            let Some(id) = next_for(tasks, &me.run) else {
                 let left = tasks.iter().filter(|t| t.state != State::Done).count();
-                return Ok(if left == 0 {
-                    "Nothing is left to do on the task list.".into()
-                } else {
-                    format!("No task is ready for you. {left} are unfinished; list shows them.")
-                });
+                if left == 0 {
+                    return Ok("Nothing is left to do on the task list.".into());
+                }
+                let mut reply = format!("No task is ready for you, and {left} are unfinished.");
+                if !me.run.is_empty() {
+                    if !list.waiting.contains(&me.run) {
+                        list.waiting.push(me.run.clone());
+                    }
+                    reply.push_str(" End your turn now; you are woken when one is ready.");
+                }
+                return Ok(reply);
             };
-            t.id
+            id
         }
     };
     let t = &mut tasks[next - 1];
     t.state = State::Taken;
     t.owner = me.name.clone();
     t.run = me.run.clone();
+    list.waiting.retain(|run| *run != me.run);
     Ok(format!("{WARNING}{}", assignment(tasks, &tasks[next - 1])))
 }
 
@@ -284,7 +346,8 @@ fn holding(tasks: &[Task], me: &Caller) -> Option<usize> {
     tasks.iter().find(mine).map(|t| t.id)
 }
 
-fn done(tasks: &mut [Task], me: &Caller, id: usize, args: &Value) -> Result<String> {
+fn done(list: &mut List, me: &Caller, id: usize, args: &Value) -> Result<String> {
+    let tasks = &mut list.tasks;
     let result = text(args, "result", MAX_TEXT)?;
     ensure!(
         !result.is_empty(),
@@ -305,7 +368,7 @@ fn done(tasks: &mut [Task], me: &Caller, id: usize, args: &Value) -> Result<Stri
     if me.run.is_empty() {
         return Ok(format!("#{id} is done."));
     }
-    Ok(format!("#{id} is done.\n{}", take(tasks, me, None)?))
+    Ok(format!("#{id} is done.\n{}", take(list, me, None)?))
 }
 
 fn give_back(t: &mut Task, me: &Caller, args: &Value) -> Result<String> {
@@ -375,32 +438,36 @@ pub fn call(sid: &str, args: &Value) -> Result<String> {
     let me = caller(sid)?;
     let path = file(&me.list, "json")?;
     let _held = lock(&me.list)?;
-    let mut tasks = load(&path)?;
-    free_abandoned(&mut tasks);
+    let mut all = load(&path)?;
+    let tasks = &mut all.tasks;
+    free_abandoned(tasks);
     let wanted = args["task"].as_u64().map(|id| id as usize);
     if let Some(id) = wanted {
         ensure!((1..=tasks.len()).contains(&id), "there is no task #{id}");
     }
     let mine = || {
         wanted
-            .or_else(|| holding(&tasks, &me))
+            .or_else(|| holding(tasks, &me))
             .context("you have no task; name one with task")
     };
-    let reply = match args["action"].as_str().unwrap_or("list") {
-        "add" => add(&mut tasks, args)?,
-        "take" => take(&mut tasks, &me, wanted)?,
+    let mut reply = match args["action"].as_str().unwrap_or("list") {
+        "add" => add(tasks, args)?,
+        "take" => take(&mut all, &me, wanted)?,
         "done" => {
             let id = mine()?;
-            done(&mut tasks, &me, id, args)?
+            done(&mut all, &me, id, args)?
         }
         "give_back" => {
             let id = mine()?;
             give_back(&mut tasks[id - 1], &me, args)?
         }
-        "list" => list(&tasks, wanted),
+        "list" => list(tasks, wanted),
         other => bail!("unknown action {other}; use add, take, done, give_back or list"),
     };
-    crate::write_atomic(&path, &serde_json::to_vec(&tasks)?)?;
+    for line in hand_out(&mut all) {
+        reply.push_str(&format!("\n{line}"));
+    }
+    crate::write_atomic(&path, &serde_json::to_vec(&all)?)?;
     Ok(reply)
 }
 

@@ -3177,49 +3177,85 @@ def steer_job(rid, message, sid="", files=False):
         if files and job.get("host"):
             raise ValueError(f"{run_handle(job)} runs on {job['host']} and cannot read files on this "
                              "computer: copy them there first and name the path in the message")
-        queue = job.setdefault("steer_queue", [])
-        if len(queue) >= 16:
-            raise ValueError("steer queue is full (16 pending)")
-        queue.append(message)
-        job["noticed"] = False
-        if job["status"] in LIVE:
-            if adopted_from is not None:
-                job["session_id"] = owner_session(sid)
-            write_job(job)
-            log_event(job["run_id"], "steered", queued=len(queue),
-                      message=dig(message), adopted_from=adopted_from)
-            where = ("delivered to the running child at its next step" if job["status"] in ACTIVE
-                     else "waiting for a free slot; lands after its first turn")
-        else:
-            if not job.get("child_session"):
-                raise ValueError(f"run {rid} has no resumable child session")
-            if job.get("up"):
-                job["host"] = find_place(job["place"]).get("host")
-                if not job["host"]:
-                    raise ValueError(f"{job['place']} is off, so {run_handle(job)} cannot resume there. Run "
-                                     f"`gray subagents places up {job['place']}` first (you pay for it), then steer again")
-            job.pop("stop_note", None)
-            job.update(status="running", error="", finished=None,
-                       created=time.time(), activity="")
-            try:
-                proc, birth = spawn_supervisor(job["run_id"])
-                job.update(supervisor_pid=proc.pid, supervisor_birth=birth)
-            except OSError:
-                job["steer_queue"].pop()
-                job["status"] = "failed"
-                write_job(job)
-                log_event(job["run_id"], "failed", reason="respawn_failed")
-                raise
-            if adopted_from is not None:
-                job["session_id"] = owner_session(sid)
-            write_job(job)
-            log_event(job["run_id"], "steered", queued=len(queue),
-                      message=dig(message), adopted_from=adopted_from)
-            log_event(job["run_id"], "started", supervisor=proc.pid, revived=True)
-            where = "resuming the child session now"
+        reply = deliver(job, message, adopted_from, sid)
         if ours:
             log_message(team_of(me), me, run_handle(job), said, [job["run_id"]])
+    return reply
+
+
+def deliver(job, message, adopted_from=None, sid=""):
+    queue = job.setdefault("steer_queue", [])
+    if len(queue) >= 16:
+        raise ValueError("steer queue is full (16 pending)")
+    queue.append(message)
+    job["noticed"] = False
+    if job["status"] in LIVE:
+        if adopted_from is not None:
+            job["session_id"] = owner_session(sid)
+        write_job(job)
+        log_event(job["run_id"], "steered", queued=len(queue),
+                  message=dig(message), adopted_from=adopted_from)
+        where = ("delivered to the running child at its next step" if job["status"] in ACTIVE
+                 else "waiting for a free slot; lands after its first turn")
+    else:
+        if not job.get("child_session"):
+            raise ValueError(f"run {run_handle(job)} has no resumable child session")
+        if job.get("up"):
+            job["host"] = find_place(job["place"]).get("host")
+            if not job["host"]:
+                raise ValueError(f"{job['place']} is off, so {run_handle(job)} cannot resume there. Run "
+                                 f"`gray subagents places up {job['place']}` first (you pay for it), then steer again")
+        job.pop("stop_note", None)
+        job.update(status="running", error="", finished=None,
+                   created=time.time(), activity="")
+        try:
+            proc, birth = spawn_supervisor(job["run_id"])
+            job.update(supervisor_pid=proc.pid, supervisor_birth=birth)
+        except OSError:
+            job["steer_queue"].pop()
+            job["status"] = "failed"
+            write_job(job)
+            log_event(job["run_id"], "failed", reason="respawn_failed")
+            raise
+        if adopted_from is not None:
+            job["session_id"] = owner_session(sid)
+        write_job(job)
+        log_event(job["run_id"], "steered", queued=len(queue),
+                  message=dig(message), adopted_from=adopted_from)
+        log_event(job["run_id"], "started", supervisor=proc.pid, revived=True)
+        where = "resuming the child session now"
     return {"content": f"Steer for {run_handle(job)}: {where}", "queued": len(queue)}
+
+
+def wake_run(rid, message):
+    with registry():
+        sweep()
+        job = read_job(rid)
+        if job["status"] not in LIVE | {"completed"} or job["status"] == "stopping":
+            raise ValueError(f"{run_handle(job)} is {job['status']}")
+        return deliver(job, message)
+
+
+def tasks_path(job):
+    return root() / "tasks" / (re.sub(r"[^A-Za-z0-9-]", "-", team_of(job)) + ".json")
+
+
+def forgotten_task(job):
+    try:
+        tasks = json.loads(tasks_path(job).read_text(encoding="utf-8"))["tasks"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return next((t for t in tasks if t["state"] == "taken" and t["run"] == job["run_id"]
+                 and t["id"] not in job.get("reminded", [])), None)
+
+
+def hand_out_tasks(rid):
+    job = read_job(rid)
+    binary = narrow_bin()
+    if job["status"] in LIVE | {"stopped"} or not binary or not tasks_path(job).is_file():
+        return
+    subprocess.run([binary, "subagents", "hand-out", team_of(job)], stdin=subprocess.DEVNULL,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
 
 
 def set_run(rid, model=None, effort=None, sid=""):
@@ -3961,10 +3997,19 @@ def supervise(rid):
                                for c in busy):
                             sweep()
                         continue
+                    limit = job.get("max_phases") or DEFAULT_MAX_PHASES
+                    forgotten = None if queue or len(phases) >= limit else forgotten_task(job)
+                    if forgotten:
+                        job.setdefault("reminded", []).append(forgotten["id"])
+                        log_event(rid, "reminded", task=forgotten["id"])
+                        queue.append(f"\u21b3 from the task list\nYou ended your turn, but still have #{forgotten['id']}"
+                                     f" {forgotten['title']}. If it is finished, call done. If you cannot do it, call"
+                                     " give_back. If there is more to do, go on. If you end your turn again without"
+                                     " that, it goes to someone else. Close with your whole report, because only your"
+                                     " last answer is passed on.")
                     if not queue:
                         settle("completed", "", "")
                         return
-                    limit = job.get("max_phases") or DEFAULT_MAX_PHASES
                     if len(phases) >= limit:
                         settle("failed", f"phase budget exhausted ({limit} phases)",
                                "max_phases")
@@ -4021,6 +4066,8 @@ def supervise(rid):
         if not settled:
             with registry():
                 settle(final_status, final_error, final_reason)
+        with contextlib.suppress(Exception):
+            hand_out_tasks(rid)
 
 
 def wire_sid(params):
