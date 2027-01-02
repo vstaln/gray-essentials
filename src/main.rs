@@ -1,4 +1,5 @@
 mod auto_continue;
+mod bots;
 mod btw;
 mod cd;
 mod chats;
@@ -1186,6 +1187,11 @@ fn sidecar(enabled: Arc<parts::Parts>) {
     }
     let host = Arc::new(Host::new());
     let hub = Hub::new(Arc::clone(&host), Folds::load());
+    hub.watch();
+    if hub.has("mcp") {
+        let host = Arc::clone(&host);
+        std::thread::spawn(move || bots::keep(&host));
+    }
     let vim_state = Arc::new(Mutex::new(VimState::default()));
     let gate = Arc::new(permissions::new_gate());
     let mut workers: Vec<std::thread::JoinHandle<()>> = Vec::new();
