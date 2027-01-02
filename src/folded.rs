@@ -17,6 +17,16 @@ pub struct Folded {
 
 pub const ALL: &[Folded] = &[
     Folded {
+        name: "session",
+        words: &["bookmark", "share"],
+        default: false,
+        description: "",
+        leads: false,
+        manifest: gray_session::manifest_now,
+        main: gray_session::run,
+        idle: || false,
+    },
+    Folded {
         name: "context",
         words: &[
             "cacheopt",
