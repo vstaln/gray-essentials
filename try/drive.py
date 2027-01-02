@@ -46,7 +46,7 @@ def tools(r): return [text(m) for m in r['messages'] if m['role']=='tool']
 def check(n,c,more=''):
     global ok; ok&=bool(c); print(('PASS ' if c else 'FAIL ')+n,more if not c else '')
 def turn(name,prompt,steps):
-    print('##',name); script[:]=steps; n=len(seen); send({"id":len(seen)+1000,"type":"prompt","text":prompt}); settle(); return seen[n:]
+    print('##',name); script[:]=steps; n=len(seen); send({"id":len(seen)+1000,**({"type":"command","line":prompt} if prompt[0]=="/" else {"type":"prompt","text":prompt})}); settle(); return seen[n:]
 settle(6)
 
 port=srv.server_address[1]
