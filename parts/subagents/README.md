@@ -81,6 +81,15 @@ any later session can inspect, steer, or stop them.
   with the host bridge. Settings currently prints JSON and accepts flags;
   it is not an interactive picker.
 
+## /swarm
+
+`/swarm <job>` has the chat split a job between several subagents. It looks at
+the job, puts the tasks on the shared list, shows you the split and starts the
+agents without waiting for an answer. When every task is done, a new subagent
+that built none of it uses the result and reports what is wrong, and those
+problems become tasks again. To change course, write in the chat or to the
+agents, or stop them with `/subagents stop`.
+
 ## Commands (callable by the parent through Bash)
 
 ```sh

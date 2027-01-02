@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **`/swarm <job>` gives a job to a team.** The chat splits it into tasks, shows you the split, and starts the agents. When they are done, a new agent that built none of it tries the result, and what it finds goes back to the team.
 - **Idle subagents are woken for the next task.** One that finds nothing ready ends its turn, and goes on when a task it can do is free. One that stops with a task unfinished is reminded once, and then the task goes to someone else.
 - **Write to all subagents of a chat at once.** `subagent_message` with the name `team` reaches everyone at work, from the chat or from one of them, and those that start later read it too. Each subagent can send 30 messages, and one to everyone counts as 5, so that they work more than they talk.
 - **Subagents can split a job from one task list.** The chat adds tasks and says which come after which; each subagent takes one, and finishing it hands over the next with the results it builds on. If a subagent stops halfway, its task is free again.

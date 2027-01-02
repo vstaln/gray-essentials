@@ -72,7 +72,10 @@ fn manifest_exposes_folded_tool_surface() {
     }
     assert_eq!(manifest["widget"], serde_json::json!(true));
     let commands = manifest["commands"].as_array().unwrap();
-    assert_eq!(commands, &vec![serde_json::json!("/subagents")]);
+    assert_eq!(
+        commands,
+        &vec![serde_json::json!("/subagents"), serde_json::json!("/swarm")]
+    );
     let caps = manifest["capabilities"].as_array().unwrap();
     assert!(caps.contains(&serde_json::json!("widget.override")));
     assert!(caps.contains(&serde_json::json!("host.say")));
