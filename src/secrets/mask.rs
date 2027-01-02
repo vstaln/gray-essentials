@@ -107,11 +107,13 @@ impl Masker {
     }
 }
 
+#[cfg(unix)]
 pub struct Stream<'a> {
     masker: &'a Masker,
     carry: Vec<u8>,
 }
 
+#[cfg(unix)]
 impl<'a> Stream<'a> {
     pub fn new(masker: &'a Masker) -> Self {
         Self {

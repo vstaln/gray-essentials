@@ -135,12 +135,34 @@ Session values reach the wrapper over a 0600 unix socket in `$XDG_RUNTIME_DIR/gr
 
 Values shorter than 6 characters are not masked, and the plugin warns about them.
 
+### Keys that curl gets by itself
+
+```
+gray secrets host api.example.com EXAMPLE_TOKEN
+gray secrets host internal.lan INTERNAL_KEY --header 'X-Api-Key: '
+gray secrets host api.example.com --env EXAMPLE_TOKEN
+```
+
+After this the agent writes a plain `curl https://api.example.com/…` and the key goes with it, in the same way as a `{{secret:NAME}}`: never in the command text, and masked in the output. Without `--header` it is sent as `Authorization: Bearer …`. `--env` takes the key from a variable in the shell that started Gray, and is the only way on Windows, where there is no keyring. `gray secrets host` lists them, and `gray secrets host HOST --off` stops one.
+
+A key only goes to exactly the host you wrote, with a port if only that port should match; `example.com` does not cover `api.example.com`. The call runs as written, without the key, when
+
+- any address in it is another host, or has a login in it (`user@host`)
+- an unquoted variable or wildcard could add an address; quote it: `curl "https://api.example.com/users/$ID"`
+- an option can send it elsewhere (`--proxy`, `--connect-to`, `--resolve`, `--config`, `--next`, a `Host:` header) or isn't known here
+- it follows redirects (`-L`) and the header isn't `Authorization` or `Cookie`, the two that curl drops when a redirect changes host
+- the command sets a proxy variable or touches `.curlrc`
+- it already sets that header, or the shell wouldn't run it: a heredoc body, a comment or quoted text
+
+A proxy already set in your own environment or `~/.curlrc` still applies. This was the Latchkey plugin. Its hosts in `~/.gray/latchkey/config.json` keep working here, and are copied to `~/.gray/secrets/hosts.json` the first time you change one. While Latchkey itself is installed and on, it does this instead.
+
 ### Command line
 
 ```
 gray secrets set NAME                                     store a secret (typed without echo)
 gray secrets rm NAME                                      delete a stored secret
 gray secrets list                                         names, lifetime, created, last used
+gray secrets host HOST NAME                               send a secret to HOST with curl by itself
 gray secrets exec --env NAME[,NAME] [--file NAME] -- CMD  run CMD with secrets injected, output masked
 gray secrets elevate-setup                                print the lines that enable gray-askpass
 ```

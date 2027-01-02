@@ -1,7 +1,7 @@
 use std::io::{BufRead, IsTerminal, Read, Write};
 
 use super::mask::MIN_LEN;
-use super::{store, util};
+use super::{hosts, store, util};
 
 pub const USAGE: &str = "usage: gray secrets <command>
   set NAME                                   store a secret (typed without echo)
@@ -95,6 +95,9 @@ pub fn rm(args: &[String]) -> i32 {
 
 pub fn list() -> i32 {
     println!("{}", store::table(&[]));
+    if let Some(hosts) = hosts::table(super::is_set) {
+        println!("\n{hosts}");
+    }
     0
 }
 

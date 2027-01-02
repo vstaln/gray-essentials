@@ -1,8 +1,9 @@
 #[cfg(unix)]
 pub mod cli;
+mod curl;
 #[cfg(unix)]
 pub mod exec;
-#[cfg(unix)]
+pub mod hosts;
 pub mod mask;
 #[cfg(unix)]
 pub mod store;
@@ -18,12 +19,13 @@ pub use unix::*;
 mod fallback {
     use serde_json::{Value, json};
 
+    use super::{hosts, mask::Masker};
     use crate::host::Host;
 
     pub const TOOL_NAME: &str = "secret_request";
 
     pub fn prompt_context() -> String {
-        String::new()
+        hosts::prompt().unwrap_or_default()
     }
 
     pub fn tool_def() -> Value {
@@ -54,12 +56,28 @@ mod fallback {
         None
     }
 
-    pub fn tool_before(_params: &Value) -> Value {
+    pub fn tool_before(params: &Value) -> Value {
+        let command = params["args"]["command"].as_str().unwrap_or("");
+        if params["name"] == "bash"
+            && let Some((command, _)) = hosts::add_keys(command, hosts::as_text)
+        {
+            let mut args = params["args"].clone();
+            args["command"] = json!(command);
+            return json!({"decision": "modify", "args": args});
+        }
         json!({"decision": "allow"})
     }
 
-    pub fn tool_after(_params: &Value) -> Value {
-        json!({})
+    pub fn tool_after(params: &Value) -> Value {
+        let content = params["content"].as_str().unwrap_or("");
+        let values = hosts::values();
+        let masker = Masker::new(values.iter().map(|(h, v)| (h.as_str(), v.as_str())));
+        let masked = masker.mask(content);
+        if masked == content {
+            json!({})
+        } else {
+            json!({"content": masked})
+        }
     }
 
     pub fn tool_call(_host: &Host, _params: &Value) -> Value {
@@ -73,7 +91,10 @@ mod fallback {
         json!({"text": "gray-secrets is only supported on Unix systems."})
     }
 
-    pub fn run_cli(_args: &[String]) -> i32 {
+    pub fn run_cli(args: &[String]) -> i32 {
+        if args.first().is_some_and(|word| word == "host") {
+            return hosts::cli(&args[1..], |_| false);
+        }
         eprintln!("gray-secrets is only supported on Unix systems.");
         1
     }

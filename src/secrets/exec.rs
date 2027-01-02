@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use serde_json::{Value, json};
 
 use super::mask::{MIN_LEN, Masker, Stream};
-use super::{store, util};
+use super::{hosts, store, util};
 
 pub const SOCKET_ENV: &str = "GRAY_SECRETS_SOCKET";
 pub const TOKEN_ENV: &str = "GRAY_SECRETS_TOKEN";
@@ -61,6 +61,7 @@ fn pump(mut from: impl Read, mut to: impl Write, masker: &Masker) {
 pub fn run(args: &[String]) -> i32 {
     let mut env_names: Vec<String> = Vec::new();
     let mut file_names: Vec<String> = Vec::new();
+    let mut host_names: Vec<String> = Vec::new();
     let mut it = args.iter();
     let mut cmd: Vec<String> = Vec::new();
     while let Some(arg) = it.next() {
@@ -69,15 +70,15 @@ pub fn run(args: &[String]) -> i32 {
             _ => (arg.as_str(), None),
         };
         match flag {
-            "--env" | "--file" => {
+            "--env" | "--file" | "--host" => {
                 let Some(list) = inline.or_else(|| it.next().cloned()) else {
                     eprintln!("{USAGE}");
                     return 2;
                 };
-                let into = if flag == "--env" {
-                    &mut env_names
-                } else {
-                    &mut file_names
+                let into = match flag {
+                    "--env" => &mut env_names,
+                    "--host" => &mut host_names,
+                    _ => &mut file_names,
                 };
                 into.extend(
                     list.split(',')
@@ -99,7 +100,7 @@ pub fn run(args: &[String]) -> i32 {
     let mut names: Vec<String> = env_names.iter().chain(&file_names).cloned().collect();
     names.sort();
     names.dedup();
-    if cmd.is_empty() || names.is_empty() {
+    if cmd.is_empty() || (names.is_empty() && host_names.is_empty()) {
         eprintln!("{USAGE}");
         return 2;
     }
@@ -128,14 +129,31 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
     }
-    for (name, value) in &values {
+    let all = hosts::all();
+    let mut keys: Vec<(String, String)> = Vec::new();
+    let mut variables: Vec<(String, String)> = Vec::new();
+    for host in &host_names {
+        let entry = all.iter().find(|entry| entry.host == *host);
+        let Some((entry, value)) = entry.and_then(|entry| Some((entry, entry.value()?))) else {
+            eprintln!("gray-secrets: the key for {host} is not set");
+            return 1;
+        };
+        keys.push((host.clone(), value.clone()));
+        variables.push((entry.variable(), value));
+    }
+    for (name, value) in values.iter().chain(keys.iter().map(|(h, v)| (h, v))) {
         if value.len() < MIN_LEN {
             eprintln!(
                 "gray-secrets: {name} is shorter than {MIN_LEN} characters, so it is not masked in output"
             );
         }
     }
-    let masker = Masker::new(values.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    let masker = Masker::new(
+        values
+            .iter()
+            .chain(keys.iter().map(|(h, v)| (h, v)))
+            .map(|(k, v)| (k.as_str(), v.as_str())),
+    );
     let masked_cmd = masker.mask(&cmd.join(" "));
 
     let mut child_cmd = Command::new(&cmd[0]);
@@ -149,6 +167,7 @@ pub fn run(args: &[String]) -> i32 {
     for name in &env_names {
         child_cmd.env(name, &values[name]);
     }
+    child_cmd.envs(variables);
     let mut file_dir = None;
     if !file_names.is_empty() {
         let Some(rt) = util::runtime_dir() else {
@@ -195,7 +214,7 @@ pub fn run(args: &[String]) -> i32 {
             libc::signal(sig, libc::SIG_IGN);
         }
     }
-    for name in &names {
+    for name in names.iter().chain(&host_names) {
         util::audit(&session, name, "use", &masked_cmd);
     }
     store::mark_used(&permanent);

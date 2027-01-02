@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::exec::{SOCKET_ENV, TOKEN_ENV};
 use super::mask::Masker;
-use super::{cli, exec, store, util};
+use super::{cli, exec, hosts, store, util};
 use crate::host::{ASK_TTL, Host};
 
 const NO_PROMPT: &str =
@@ -175,9 +175,11 @@ impl State {
             .server
             .as_ref()
             .map(|(_, t)| ("session-token", t.as_str()));
+        let keys = hosts::values();
         Masker::new(
             self.seen
                 .iter()
+                .chain(&keys)
                 .map(|(n, v)| (n.as_str(), v.as_str()))
                 .chain(token),
         )
@@ -199,7 +201,8 @@ pub fn prompt_context() -> String {
         format!("Stored secrets: {}.", names.join(", "))
     };
     format!(
-        "Secrets: {stored} Use one in a bash command as {{{{secret:NAME}}}}; Gray injects the value at run time and masks it in output, so you never see it. When a needed secret is missing, run `kit secret_request --name NAME --purpose <why>` and the user types it into a masked prompt. Never ask for a secret in chat."
+        "Secrets: {stored} Use one in a bash command as {{{{secret:NAME}}}}; Gray injects the value at run time and masks it in output, so you never see it. When a needed secret is missing, run `kit secret_request --name NAME --purpose <why>` and the user types it into a masked prompt. Never ask for a secret in chat.{}",
+        hosts::prompt().map_or(String::new(), |line| format!(" {line}"))
     )
 }
 
@@ -229,7 +232,7 @@ fn raw_manifest() -> Value {
         }],
         "commands": ["/secrets"],
         "command_descriptions": {"/secrets": "list secret names, lifetimes and last use (never values)"},
-        "completion": ["set", "rm", "list", "exec", "elevate-setup"],
+        "completion": ["set", "rm", "list", "host", "exec", "elevate-setup"],
         "hooks": ["tool/before", "tool/after"],
         "required_hooks": ["tool/after"],
         "capabilities": ["host.ask"],
@@ -562,7 +565,7 @@ fn invalid_name_deny_msg(bad: &str) -> String {
     )
 }
 
-fn is_set(name: &str) -> bool {
+pub fn is_set(name: &str) -> bool {
     state().session.contains_key(name) || store::index().contains_key(name)
 }
 
@@ -620,6 +623,16 @@ pub fn precheck(params: &Value) -> Option<Value> {
     None
 }
 
+fn with_keys(command: &str) -> Option<(String, Vec<hosts::Entry>)> {
+    hosts::add_keys(command, |entry| {
+        let ready = match &entry.source {
+            hosts::Source::Secret(name) => util::valid_name(name) && is_set(name),
+            _ => entry.value().is_some(),
+        };
+        ready.then(|| hosts::from_variable(entry))
+    })
+}
+
 pub fn tool_before(params: &Value) -> Value {
     if params.get("name").and_then(Value::as_str) != Some("bash") {
         return json!({"decision": "allow"});
@@ -638,17 +651,29 @@ pub fn tool_before(params: &Value) -> Value {
         util::audit(&sid, "-", "deny", &masked);
         return deny("gray-secrets blocked this command: it touches the secrets plugin's own state (keyring index, audit log or session socket). Use `gray secrets list` for names and {{secret:NAME}} to use a value.".into());
     }
+    let (command, sent) = match with_keys(command) {
+        Some((command, sent)) => (command, sent),
+        None => (command.to_string(), Vec::new()),
+    };
+    let command = command.as_str();
     let spots = placeholders(command);
-    if spots.is_empty() {
+    if spots.is_empty() && sent.is_empty() {
         return json!({"decision": "allow"});
     }
     let (inner, mut names, literal) = substitute(command, &spots);
     if literal.iter().any(|n| is_set(n)) {
         return deny(quoted_heredoc_deny_msg());
     }
+    let mut keyed: Vec<&str> = Vec::new();
+    for entry in &sent {
+        match &entry.source {
+            hosts::Source::Secret(name) => names.push(name.clone()),
+            _ => keyed.push(&entry.host),
+        }
+    }
     names.sort();
     names.dedup();
-    if names.is_empty() {
+    if names.is_empty() && keyed.is_empty() {
         return json!({"decision": "allow"});
     }
     if let Some(bad) = names.iter().find(|n| !util::valid_name(n)) {
@@ -696,10 +721,15 @@ pub fn tool_before(params: &Value) -> Value {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "gray-essentials".into());
+    let mut wanted = String::new();
+    for (flag, list) in [("--env", names.join(",")), ("--host", keyed.join(","))] {
+        if !list.is_empty() {
+            wanted.push_str(&format!(" {flag} {}", util::shell_quote(&list)));
+        }
+    }
     let rewritten = format!(
-        "{prefix}{} exec --env {} -- bash -c {}",
+        "{prefix}{} exec{wanted} -- bash -c {}",
         util::shell_quote(&exe),
-        names.join(","),
         util::shell_quote(&inner)
     );
     let mut args = params.get("args").cloned().unwrap_or_else(|| json!({}));
@@ -1043,7 +1073,11 @@ pub fn command(host: &Host, argv: &[String]) -> Value {
         [flag, .., pick] if flag == "--pick" => on_pick(host, pick),
         [list] if list == "list" || list == "ls" => {
             let session: Vec<String> = state().session.keys().cloned().collect();
-            json!({"text": store::table(&session)})
+            let mut text = store::table(&session);
+            if let Some(hosts) = hosts::table(is_set) {
+                text.push_str(&format!("\n\n{hosts}"));
+            }
+            json!({"text": text})
         }
         _ => picker(None),
     }
@@ -1055,11 +1089,12 @@ pub fn run_cli(args: &[String]) -> i32 {
         Some("set") => cli::set(rest),
         Some("rm") => cli::rm(rest),
         Some("list") => cli::list(),
+        Some("host") => hosts::cli(rest, is_set),
         Some("exec") => exec::run(rest),
         Some("elevate-setup") => cli::elevate_setup(),
         Some("reap") => reap(rest),
         None | Some("help" | "--help" | "-h") => {
-            println!("{}", cli::USAGE);
+            println!("{}\n{}", cli::USAGE, hosts::USAGE);
             0
         }
         Some(other) => {
