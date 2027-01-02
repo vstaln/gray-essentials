@@ -213,6 +213,22 @@ Demo values are fixtures, never presented as actual jobs; the standalone
 `widget --demo` command exercises the shared row renderer without registering
 a host widget.
 
+## Spending limits
+
+Neither is set until you set it.
+
+```sh
+gray subagents settings --max-running 4      # agents at work at once on this computer; 128 unless set
+gray subagents settings --team-tokens 20m    # tokens the subagents of one chat may use; none to remove
+```
+
+The token limit counts what each request sent fresh plus what it got back, for
+every subagent of the chat, nested ones included. Input the provider read from
+its cache is not counted. When it is reached, running subagents stop within
+about ten seconds, keep what they have done, and no new ones start. Raise it and
+message one to let it go on. It is in tokens because subscriptions and many
+models have no price. Subagents on another computer are not counted.
+
 ## Limits and unfinished work
 
 - **Interactive child transcript views are not implemented yet.** The child

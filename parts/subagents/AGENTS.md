@@ -16,7 +16,7 @@ gray subagents set ID [--model PROVIDER/MODEL] [--effort LEVEL]
 gray subagents stop ID
 gray subagents places [add|remove|default|check|up|down] ...
 gray subagents settings [--model PROVIDER/MODEL] [--effort LEVEL]
-    [--context CTX] [--max-running N]
+    [--context CTX] [--max-running N] [--team-tokens 20m]
 ```
 
 - Always pass a descriptive `--name` — it labels the run in the Agents view.

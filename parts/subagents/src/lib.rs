@@ -48,6 +48,11 @@ enum Action {
         context: Option<String>,
         #[arg(long)]
         max_running: Option<u32>,
+        #[arg(
+            long,
+            help = "Most tokens the subagents of one chat may use: 20m, 500k or none"
+        )]
+        team_tokens: Option<String>,
     },
     #[command(about = "Start a named subagent run")]
     Run {
@@ -188,11 +193,27 @@ pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
         }
     }
 }
+fn token_count(text: &str) -> Result<u64> {
+    let text = text.trim().to_lowercase();
+    let (digits, unit) = match text.strip_suffix(['k', 'm']) {
+        Some(digits) if text.ends_with('k') => (digits, 1e3),
+        Some(digits) => (digits, 1e6),
+        None => (text.as_str(), 1.0),
+    };
+    let count = digits.parse::<f64>().unwrap_or(0.0) * unit;
+    anyhow::ensure!(
+        (1.0..1e15).contains(&count),
+        "team-tokens must be a number such as 500k or 20m, or none"
+    );
+    Ok(count as u64)
+}
+
 pub(crate) fn settings(
     model: Option<String>,
     cap: Option<u32>,
     effort: Option<String>,
     context: Option<String>,
+    team_tokens: Option<String>,
 ) -> Result<Value> {
     let path = home()?.join("subagents/settings.json");
     let mut value: Value = match std::fs::read(&path) {
@@ -201,7 +222,11 @@ pub(crate) fn settings(
         Err(e) => return Err(e.into()),
     };
     anyhow::ensure!(value.is_object(), "settings must be an object");
-    let changed = model.is_some() || cap.is_some() || effort.is_some() || context.is_some();
+    let changed = model.is_some()
+        || cap.is_some()
+        || effort.is_some()
+        || context.is_some()
+        || team_tokens.is_some();
     // "none"/"inherit"/"default" clear a field back to unset (inherit).
     let clears = |v: &str| {
         matches!(
@@ -233,6 +258,13 @@ pub(crate) fn settings(
     if let Some(cap) = cap {
         anyhow::ensure!((1..=1024).contains(&cap), "max-running must be 1–1024");
         value["max_running"] = json!(cap);
+    }
+    if let Some(limit) = team_tokens {
+        value["team_tokens"] = if clears(&limit) {
+            Value::Null
+        } else {
+            json!(token_count(&limit)?)
+        };
     }
     if changed {
         let bytes = format!("{}\n", serde_json::to_string_pretty(&value)?);
@@ -348,7 +380,7 @@ pub(crate) fn backend(
         }
         args["runs"] = json!(runs);
     }
-    let cfg = settings(None, None, None, None)?;
+    let cfg = settings(None, None, None, None, None)?;
     let script = concat!(
         "import sys,json\nns={'__name__':'gray_subagents_backend','__file__':sys.argv[1]}\nexec(compile(open(sys.argv[1],encoding='utf-8').read(),sys.argv[1],'exec'),ns)\nargs=json.load(sys.stdin)\naction=sys.argv[2]\n",
         "if action=='run': result=ns['spawn_jobs'](args,args.get('session') or {'cwd':__import__('os').getcwd()})\n",
@@ -1824,7 +1856,8 @@ fn execute(action: Action, session: Option<&Value>) -> Result<Value> {
             effort,
             context,
             max_running,
-        } => settings(model, max_running, effort, context),
+            team_tokens,
+        } => settings(model, max_running, effort, context, team_tokens),
         Action::Run {
             task,
             model,
@@ -2118,6 +2151,7 @@ fn sidecar() -> Result<()> {
                                 effort: None,
                                 context: None,
                                 max_running: None,
+                                team_tokens: None,
                             }) => Ok(json!({"terminal": ["panel", "--gray-modal"]})),
                             Some(action) => execute(action, session.as_ref())
                                 .map(|v| json!({"text":present(&v)}))

@@ -188,6 +188,7 @@ MANIFEST = {
 OUTPUT_LIMIT = 256 * 1024
 IDLE_WAIT = 0.2
 REREAD_SECS = 5
+METER_SECS = 5
 CONTENT_LIMIT = 40000
 ACTIVE = {"running", "stopping", "waiting"}
 QUEUED = "queued"  # admitted over the running cap; holds no slot until one frees
@@ -422,6 +423,77 @@ def team_of(job):
 def teammates(me):
     team = team_of(me)
     return [j for j in all_jobs() if j["run_id"] != me["run_id"] and team_of(j) == team]
+
+
+def team_file(team):
+    return root() / "teams" / (re.sub(r"[^A-Za-z0-9_-]", "-", team) + ".json")
+
+
+def team_tokens(team):
+    try:
+        used = json.loads(team_file(team).read_text(encoding="utf-8"))
+        return {rid: int(n) for rid, n in used.items()}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
+
+
+def save_team_tokens(team, used):
+    path = team_file(team)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(used), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def team_over(team):
+    try:
+        limit = json.loads((root() / "settings.json").read_text(encoding="utf-8")).get("team_tokens")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    if not team or not isinstance(limit, int) or limit <= 0:
+        return ""
+    used = sum(team_tokens(team).values())
+    if used < limit:
+        return ""
+    return (f"the subagents of this chat have used {used:,} tokens and the limit is {limit:,};"
+            " the user can raise it with `gray subagents settings --team-tokens`")
+
+
+class Meter:
+    def __init__(self, rid):
+        self.rid, self.path, self.due = rid, home() / "spend.jsonl", 0.0
+        try:
+            self.at = self.path.stat().st_size
+        except OSError:
+            self.at = 0
+
+    def read(self, sid, now=False):
+        if not sid or (time.monotonic() < self.due and not now):
+            return False
+        self.due = time.monotonic() + METER_SECS
+        try:
+            with self.path.open("rb") as stream:
+                stream.seek(self.at)
+                fresh = stream.read()
+        except OSError:
+            return True
+        fresh = fresh[:fresh.rfind(b"\n") + 1]
+        self.at += len(fresh)
+        mark, used = json.dumps(sid).encode(), 0
+        for line in fresh.splitlines():
+            if mark not in line:
+                continue
+            with contextlib.suppress(ValueError, TypeError, AttributeError):
+                row = json.loads(line)
+                if row.get("session") == sid and row.get("request"):
+                    used += max(0, row.get("input", 0) - row.get("read", 0)) + row.get("output", 0)
+        if used:
+            with registry():
+                team = team_of(read_job(self.rid))
+                known = team_tokens(team)
+                known[self.rid] = known.get(self.rid, 0) + used
+                save_team_tokens(team, known)
+        return True
 
 
 def find_run(rid, me):
@@ -2760,6 +2832,9 @@ def spawn_jobs(args, session):
     started, ahead = [], {}
     with registry():
         jobs = sweep(gc=False)
+        over = team_over(team_of(me) if me else owner_session(session.get("id") or ""))
+        if over:
+            raise ValueError(f"no subagent started: {over}. Do the remaining work yourself")
         if me is not None:
             me = read_job(me["run_id"])
             if me["status"] not in LIVE or me["status"] == "stopping":
@@ -3042,6 +3117,9 @@ def adopt_runs(source, sid, before_ms):
             write_job(job)
             log_event(job["run_id"], "adopted", adopted_from=source)
             adopted += 1
+        if used := team_tokens(source):
+            save_team_tokens(sid, {**team_tokens(sid), **used})
+            team_file(source).unlink(missing_ok=True)
         old_inbox = home() / "cron" / "inbox" / source
         for path in sorted(old_inbox.glob("*.json")) if old_inbox.is_dir() else []:
             try:
@@ -3107,6 +3185,8 @@ def steer_job(rid, message, sid="", files=False):
         else:
             if not job.get("child_session"):
                 raise ValueError(f"run {rid} has no resumable child session")
+            if over := team_over(team_of(job)):
+                raise ValueError(f"{run_handle(job)} was not resumed: {over}")
             if job.get("up"):
                 job["host"] = find_place(job["place"]).get("host")
                 if not job["host"]:
@@ -3568,6 +3648,7 @@ def run_phase(rid, prompt, resume_sid, job):
             write_job(job)
             st["sent"] = st["sent"][:st["acked"]]
 
+    meter = Meter(rid)
     try:
         deadline = None if timeout is None else time.monotonic() + timeout
 
@@ -3696,6 +3777,11 @@ def run_phase(rid, prompt, resume_sid, job):
             if deadline is not None and time.monotonic() >= deadline:
                 status, error = "timeout", f"timed out after {timeout:g}s; side effects may already have occurred"
                 break
+            if meter.read(st["sid"]):
+                over = team_over(team_of(read_job(rid)))
+                if over:
+                    status, error = "stopped", over
+                    break
             try:
                 chunk = output.get(timeout=.05 if stdout_eof else IDLE_WAIT)
             except queue.Empty:
@@ -3733,6 +3819,7 @@ def run_phase(rid, prompt, resume_sid, job):
                 if host:
                     error, result = host_failure(job, code, st, result)
         requeue_unsent()
+        meter.read(st["sid"], now=True)
         return status, error, result, st["ok_tools"], st["writes"]
     finally:
         kill_tree(proc.pid)
@@ -3889,6 +3976,10 @@ def supervise(rid):
                         settle("failed", "child session unavailable for steering", "")
                         return
                     kind = "steer"
+                over = team_over(team_of(job))
+                if over:
+                    settle("stopped", over, "team_tokens")
+                    return
                 phases.append({"kind": kind, "prompt": prompt[:2000],
                                "started": time.time(), "status": "running",
                                "result": "", "error": "", "tools": 0,
@@ -3918,7 +4009,7 @@ def supervise(rid):
                           tools=ptools, error=dig(perr) if perr else None)
                 stall_code, stall_msg = ("", "") if stopping else stall_guard(job["phases"])
                 if stopping or pst == "stopped":
-                    settle("stopped", "stopped by request", "")
+                    settle("stopped", perr or "stopped by request", "")
                     return
                 if not job.get("steer_queue"):
                     if stall_code:
