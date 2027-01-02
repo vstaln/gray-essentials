@@ -70,3 +70,7 @@ gray subagents settings [--model PROVIDER/MODEL] [--effort LEVEL]
   `subagent_note` tools expose the same supervisor programmatically (handles +
   typed snapshots; no spawn budget, `max_running` caps concurrency). Do not
   invent other subagent tools.
+- `subagent_tasks` is the task list a chat shares with its subagents. For a
+  large job, `add` the tasks with what each comes `after`, then spawn
+  subagents and tell them to work from the list. Finishing one with `done`
+  gives the next, with the results it builds on.
