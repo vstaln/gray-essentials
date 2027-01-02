@@ -5,6 +5,9 @@
 ### Added
 - **The `stats` plugin is part of essentials.** `/observe` shows a log of turns and tool calls, and `/stamps` shows how long they took. Both are off until you run `gray plugin enable essentials/observe` or `essentials/stamp`; if you had `stats`, updating turns them on for you. Its `/usage` and `/tokens` are `/cost` here, with the same numbers from the same files. Both records stayed empty in the old plugin, because it never asked Gray for the events; here they fill up.
 
+### Removed
+- **`/loop`, `/gsd`, `/workflow`, `/workflows`, `/deep-research`, `/plan`, `/plan-review` and `/plan-accept` are gone**, with the tools `loop_done`, `loop_wakeup`, `loop_task`, `loop_learn` and `gsd_task`. Their files stay where they are. Todos, goals and monitors are unchanged.
+
 ## [0.7.0] - 2026-12-27
 
 ### Added

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::r#loop::{HostLink, kill_tree, sh_cmd};
+use crate::host::{HostLink, kill_tree, sh_cmd};
 
 const LINE_LIMIT: usize = 500;
 const BATCH_LIMIT: usize = 3000;
@@ -213,9 +213,9 @@ fn start(params: &Value, args: &Value, sid: &str, link: &HostLink) -> Result<Str
         "description": description.clone(),
         "command": command,
         "pid": pid,
-        "birth": crate::r#loop::process_birth(pid).unwrap_or(0),
+        "birth": crate::host::process_birth(pid).unwrap_or(0),
         "owner": owner,
-        "owner_birth": crate::r#loop::process_birth(owner).unwrap_or(0),
+        "owner_birth": crate::host::process_birth(owner).unwrap_or(0),
     });
     if !write_json(&state, &saved) {
         kill_tree(pid);
@@ -533,7 +533,7 @@ fn write_entry(dir: &Path, body: &Value) -> Option<PathBuf> {
 }
 
 fn same_process(pid: u64, birth: u64) -> bool {
-    pid != 0 && birth != 0 && crate::r#loop::process_birth(pid) == Some(birth)
+    pid != 0 && birth != 0 && crate::host::process_birth(pid) == Some(birth)
 }
 
 pub fn recover_orphans() {
