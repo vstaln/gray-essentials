@@ -75,6 +75,11 @@ into gray core now lives here, on top of the generic host API core exposes.
   or off. Each switch asks you first, and it can't switch off anything that
   checks what it does. Turn it off with
   `gray plugin disable essentials/self-control`.
+- **`/create <what it should do>`**: the agent writes a plugin for Gray, checks
+  it, installs it and tries it, all in the same chat. It knows it can, so it can
+  also offer one when Gray lacks a tool you need. The plugins are small Python
+  scripts in `~/.gray/plugins-dev/`. Turn it off with
+  `gray plugin disable essentials/create`.
 - **Command titles**: `cat shot.png` shows as `Viewed shot.png`, `ls src` as
   `Listed src`, `rg foo` as `Searched foo`; anything else stays `Ran`.
 - **Prompt templates**: `*.md` files in `.gray/prompts/` (project, up to the git

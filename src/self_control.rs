@@ -21,7 +21,7 @@ off <name>              switch it off; the user is asked\n\
 \n\
 Changes to the model, effort and context happen when your reply ends, so end it right after. Put what to do next in note: you carry on from it. Without a note you wait for the user. fresh and back need a note: for fresh everything you still need, for back what went wrong and what to do instead.\n\
 on and off work from your next step.\n\
-No tool for the job? Write a plugin: `gray plugin docs` says how, `gray plugin install <folder>` installs it, and this chat can use it from the next step. With the plugin-dev plugin, its tools make and check one for you.";
+No tool for the job? `kit create --run guide` says how to make one that this chat can use from the next step.";
 
 const KEPT: &[&str] = &["permissions", "secrets", "guard", PART];
 const BACKS: usize = 3;
