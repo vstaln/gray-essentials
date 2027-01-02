@@ -23,6 +23,7 @@ mod paths;
 mod permissions;
 mod prompt;
 mod recap;
+mod scaffold;
 mod secrets;
 mod self_memory;
 mod sessions;
@@ -55,7 +56,8 @@ use vim::{Press, State as VimState};
 mod parts;
 
 pub const PLUGIN_NAME: &str = "essentials";
-pub const PROTOCOL: &str = "1.1";
+pub const PROTOCOL: &str = "1.2";
+pub const DYNAMIC_PROTOCOL: &str = "1.3";
 pub const COMMAND: &str = "/essentials";
 
 pub const WELCOME: &str = "Welcome to Gray by alignment\nGray is a minimal agent that runs tools, edits code, and works with any model provider.";
@@ -73,7 +75,8 @@ const USAGE: &str = "/essentials               sessions, features, detected tool
 /permissions [mode]   view or change tool approval mode\n\
 /secrets              list secret names, lifetimes and last use (never values)\n\
 /skills [name|verb]   list, run, search, install and toggle agent skills\n\
-/cd [path]            reopen this chat in another folder";
+/cd [path]            reopen this chat in another folder\n\
+/scaffold [dialect]   show or pin the active per-model tool dialect";
 
 const AMBITION: &str = "Be ambitious about the outcome, conservative about complexity.";
 const CUSTOMIZE: &str = "The user can change how Gray itself looks and behaves: its colors, layout, which parts of the window are shown, shortcuts, prompt and plugins. When they ask for that, run `gray --dump-customization` and edit the files it names.";
@@ -231,6 +234,11 @@ const PARTS: &[parts::Part] = &[
         description: "recap what you were doing when you come back",
     },
     parts::Part {
+        name: "scaffold",
+        default: false,
+        description: "opt-in per-model direct file and edit tools",
+    },
+    parts::Part {
         name: "self-memory",
         default: false,
         description: "let the model clear old command output from its own context",
@@ -362,6 +370,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "/skills",
         "list, search, install and toggle skills",
     ),
+    (
+        "scaffold",
+        "/scaffold",
+        "show or pin the active per-model tool dialect",
+    ),
 ];
 
 const SETTING_PARTS: &[(&str, &str)] = &[
@@ -393,6 +406,7 @@ const TURN_LOCAL: &[(&str, &str, &[&str])] = &[
     ("permissions", "/permissions", &["*"]),
     ("diff", "/diff", &["*"]),
     ("secrets", "/secrets", &["*"]),
+    ("scaffold", "/scaffold", &["*"]),
 ];
 
 const COMMAND_COMPLETIONS: &[(&str, &str, &[&str])] = &[
@@ -410,6 +424,11 @@ const COMMAND_COMPLETIONS: &[(&str, &str, &[&str])] = &[
         "permissions",
         "/permissions",
         &["auto", "full", "bypass", "read-only"],
+    ),
+    (
+        "scaffold",
+        "/scaffold",
+        &["status", "auto", "edit", "patch", "bare"],
     ),
 ];
 
@@ -615,7 +634,7 @@ fn manifest(parts: &parts::Parts) -> Value {
     json!({
         "name": PLUGIN_NAME,
         "version": env!("CARGO_PKG_VERSION"),
-        "protocol": PROTOCOL,
+        "protocol": if parts.on("scaffold") { DYNAMIC_PROTOCOL } else { PROTOCOL },
         "description": "Gray essentials: UX bundle, vim mode, themes, permissions, secrets, skills, setup, and updates",
         "tools": tools,
         "commands": commands,
@@ -777,6 +796,7 @@ fn command_run(
         "/hotkeys" if parts.on("hotkeys") => return hotkeys::hotkeys_command(&argv),
         "/intro" if parts.on("intro") => return intro::intro_command(&argv),
         "/thinking" if parts.on("thinking") => return thinking::thinking_command(&argv),
+        "/scaffold" if parts.on("scaffold") => return scaffold::command(host, params, &argv),
         _ => {}
     }
     let rest = params.get("raw").and_then(Value::as_str).unwrap_or("");
@@ -960,6 +980,19 @@ fn handle(
             }
             json!({"id": id, "result": manifest(enabled)})
         }
+        "plugin/tools" => {
+            let mut tools: Vec<Value> = Vec::new();
+            if enabled.on("secrets") {
+                tools.push(secrets::tool_def());
+            }
+            if enabled.on("skills") {
+                tools.extend(skills::tool_defs());
+            }
+            if enabled.on("scaffold") {
+                tools.extend(scaffold::tool_defs(params));
+            }
+            json!({"id": id, "result": {"tools": tools}})
+        }
         "command/run" => json!({"id": id, "result": command_run(host, gate, params, enabled)}),
         "agent/before_start" => json!({"id": id, "result": {}}),
         "input/key" => json!({"id": id, "result": input_key(vim_state, params, enabled)}),
@@ -1021,6 +1054,8 @@ fn handle(
                 secrets::tool_call(host, params)
             } else if skills::TOOLS.contains(&name) && enabled.on("skills") {
                 skills::tool_call(name, params)
+            } else if scaffold::is_tool(name) && enabled.on("scaffold") {
+                scaffold::tool_call(name, params)
             } else if name == self_memory::TOOL_NAME && enabled.on("self-memory") {
                 self_memory::tool_call(params)
             } else {

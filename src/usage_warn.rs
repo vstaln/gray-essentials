@@ -50,8 +50,18 @@ pub fn turn_end(host: &Host, params: &Value) {
 pub fn any_free(provider_id: &str) -> Option<bool> {
     let argv = cli_argv(provider_id.split(':').next()?)?;
     let list = run_json(&argv, &["account", "list", "--json"], LIST_TIMEOUT).ok()?;
-    let accounts = list["accounts"].as_array().filter(|a| !a.is_empty())?;
+    any_other_free(&list)
+}
+
+fn any_other_free(list: &Value) -> Option<bool> {
+    let accounts = list["accounts"].as_array().filter(|a| a.len() >= 2)?;
+    let current = serving(list);
     Some(accounts.iter().any(|a| {
+        if let Some(cur) = current.as_deref()
+            && a["label"].as_str() == Some(cur)
+        {
+            return false;
+        }
         a["cooling"] != true
             && a["cooldowns"].as_object().is_none_or(|c| c.is_empty())
             && a["health"]["state"] != "signed_out"
@@ -232,5 +242,43 @@ fn save(warned: &BTreeMap<String, Warned>) {
     }
     if let Ok(text) = serde_json::to_string(warned) {
         let _ = paths::write_atomic(&path, &text);
+    }
+}
+
+#[cfg(test)]
+mod any_free_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn single_account_returns_none() {
+        let doc = json!({
+            "accounts": [{"label": "default", "cooling": false, "pinned": true}]
+        });
+        assert_eq!(any_other_free(&doc), None);
+    }
+
+    #[test]
+    fn excludes_currently_serving_account() {
+        let doc = json!({
+            "serving": {"kind": "account", "label": "a"},
+            "accounts": [
+                {"label": "a", "cooling": false},
+                {"label": "b", "cooling": true}
+            ]
+        });
+        assert_eq!(any_other_free(&doc), Some(false));
+    }
+
+    #[test]
+    fn detects_free_alternate_account() {
+        let doc = json!({
+            "serving": {"kind": "account", "label": "a"},
+            "accounts": [
+                {"label": "a", "cooling": false},
+                {"label": "b", "cooling": false, "cooldowns": {}}
+            ]
+        });
+        assert_eq!(any_other_free(&doc), Some(true));
     }
 }

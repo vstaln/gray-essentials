@@ -381,7 +381,7 @@ fn heredoc_target(command: &str) -> Option<String> {
 
 /// (session, tool) → (path, content strings) stashed by tool/before for
 /// tool/after to scan (post_tool events carry no args).
-type Stash = Mutex<HashMap<(String, String), (String, Vec<String>)>>;
+type Stash = Mutex<HashMap<(String, String), Vec<(String, String)>>>;
 static STASH: LazyLock<Stash> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn session_key(params: &Value) -> (String, String) {
@@ -405,30 +405,41 @@ pub fn tool_before(params: &Value) -> Value {
     }
     let name = params.get("name").and_then(Value::as_str).unwrap_or("");
     let args = params.get("args").cloned().unwrap_or(json!({}));
-    let (path, strings) = if WRITE_TOOLS.contains(&name) {
-        extract_args(&args)
+    let items: Vec<(String, String)> = if name == "apply_patch" {
+        args.get("input")
+            .or_else(|| args.get("patch"))
+            .and_then(Value::as_str)
+            .and_then(|raw| crate::scaffold::patch_added_sections(raw).ok())
+            .unwrap_or_default()
+    } else if WRITE_TOOLS.contains(&name) {
+        let (path, strings) = extract_args(&args);
+        strings.into_iter().map(|s| (path.clone(), s)).collect()
     } else if name == "bash" {
         let command = args.get("command").and_then(Value::as_str).unwrap_or("");
         if is_bash_heredoc(command) {
-            (
+            vec![(
                 heredoc_target(command).unwrap_or_default(),
-                vec![command.to_string()],
-            )
+                command.to_string(),
+            )]
         } else {
-            (String::new(), Vec::new())
+            Vec::new()
         }
     } else {
         return json!({"decision": "allow"});
     };
-    if strings.is_empty() {
+    if items.is_empty() {
         return json!({"decision": "allow"});
     }
 
     if env_flag("SECURITY_GUIDANCE_BLOCK") {
-        let findings: Vec<(&str, &str)> = strings
-            .iter()
-            .flat_map(|c| scan_content(&path, c))
-            .collect();
+        let mut findings: Vec<(&str, &str)> = Vec::new();
+        for (p, c) in &items {
+            for hit in scan_content(p, c) {
+                if !findings.iter().any(|f| f.0 == hit.0) {
+                    findings.push(hit);
+                }
+            }
+        }
         if !findings.is_empty() {
             return json!({
                 "decision": "deny",
@@ -441,7 +452,7 @@ pub fn tool_before(params: &Value) -> Value {
     STASH
         .lock()
         .expect("stash")
-        .insert(session_key(params), (path, strings));
+        .insert(session_key(params), items);
     json!({"decision": "allow"})
 }
 
@@ -450,15 +461,15 @@ pub fn tool_after(params: &Value) -> Value {
         return json!({});
     }
     let key = session_key(params);
-    let Some((path, strings)) = STASH.lock().expect("stash").remove(&key) else {
+    let Some(items) = STASH.lock().expect("stash").remove(&key) else {
         return json!({});
     };
     if params.get("is_error").and_then(Value::as_bool) == Some(true) {
         return json!({});
     }
     let mut findings: Vec<(&str, &str)> = Vec::new();
-    for c in &strings {
-        for hit in scan_content(&path, c) {
+    for (p, c) in &items {
+        for hit in scan_content(p, c) {
             if !findings.iter().any(|f| f.0 == hit.0) {
                 findings.push(hit);
             }
