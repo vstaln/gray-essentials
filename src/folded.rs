@@ -17,6 +17,16 @@ pub struct Folded {
 
 pub const ALL: &[Folded] = &[
     Folded {
+        name: "recall",
+        words: &[],
+        default: false,
+        description: "search what you did in past chats",
+        leads: true,
+        manifest: gray_recall::cli::manifest,
+        main: gray_recall::app::run,
+        idle: || false,
+    },
+    Folded {
         name: "comms",
         words: &[],
         default: false,
