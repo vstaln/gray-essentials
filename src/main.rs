@@ -28,6 +28,7 @@ mod prompt;
 mod recap;
 mod scaffold;
 mod secrets;
+mod self_control;
 mod self_memory;
 mod sessions;
 mod settings;
@@ -168,6 +169,11 @@ const PARTS: &[parts::Part] = &[
         name: "customize",
         default: true,
         description: "tell the model where to read how Gray can be changed",
+    },
+    parts::Part {
+        name: self_control::PART,
+        default: true,
+        description: "let the agent change its model, effort, context and plugins",
     },
     parts::Part {
         name: "check-work",
@@ -480,6 +486,9 @@ fn tool_defs(parts: &parts::Parts) -> Vec<Value> {
     if parts.on("skills") {
         tools.extend(skills::tool_defs());
     }
+    if parts.on(self_control::PART) {
+        tools.push(self_control::tool_def());
+    }
     if parts.on("self-memory") {
         tools.push(self_memory::tool_def());
     }
@@ -648,6 +657,9 @@ fn manifest(parts: &parts::Parts) -> Value {
     if parts.on("title") {
         capabilities.push("session.write");
     }
+    if parts.on(self_control::PART) {
+        capabilities.push("session.control");
+    }
     if parts.on("suggest") {
         capabilities.push("composer.ghost");
     }
@@ -659,7 +671,7 @@ fn manifest(parts: &parts::Parts) -> Value {
         || parts.on("export")
         || parts.on("setup")
         || parts.on("update")
-        || parts.on("secrets")
+        || parts.on(self_control::PART)
     {
         capabilities.push("host.ask");
     }
@@ -1145,6 +1157,8 @@ fn handle(
                 secrets::tool_call(host, params)
             } else if skills::TOOLS.contains(&name) && enabled.on("skills") {
                 skills::tool_call(name, params)
+            } else if name == self_control::TOOL && enabled.on(self_control::PART) {
+                self_control::tool_call(host, params)
             } else if scaffold::is_tool(name) && enabled.on("scaffold") {
                 scaffold::tool_call(name, params)
             } else if name == self_memory::TOOL_NAME && enabled.on("self-memory") {
@@ -1385,7 +1399,13 @@ mod tests {
             .collect();
         assert_eq!(
             tools,
-            ["secret_request", "skill", "skills_search", "skills_install",]
+            [
+                "secret_request",
+                "skill",
+                "skills_search",
+                "skills_install",
+                "self_control"
+            ]
         );
         assert!(m["command_completions"]["/skills"].is_array());
     }
