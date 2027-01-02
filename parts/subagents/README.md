@@ -260,7 +260,10 @@ subagent API (MIT-licensed; no prime-agent code is copied):
 - `subagent_check {targets?, wait_ms?}` — typed snapshots (name, status,
   settled, activity, transcript-tail preview) without steering.
 - `subagent_message {name, message, attachments?}` — steer a running child; a finished one's
-  session resumes.
+  session resumes. The name `team` writes to every subagent of the chat at
+  once: those at work read it at their next step, and those that start or
+  go on later find it in their context for a day. A subagent can send 30
+  messages, and one to `team` counts as 5.
 - `subagent_stop {name}` — stop a run (foreign workers included).
 - `subagent_note {message}` — append to `~/.gray/subagents/notes/<sid>.md`
   and deliver upward via `host/say` when granted.

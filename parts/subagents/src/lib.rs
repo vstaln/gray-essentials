@@ -1002,7 +1002,7 @@ pub(crate) fn chat(
 ) -> Result<Value> {
     let text = with_files(&message.join(" "), files)?;
     let teamed = std::env::var_os("GRAY_SUBAGENTS_RUN").is_some() && !text.trim().is_empty();
-    let entries = match teamed {
+    let entries = match teamed || target == "team" {
         true => Vec::new(),
         false => menu_order(collect_entries(true, false)?),
     };

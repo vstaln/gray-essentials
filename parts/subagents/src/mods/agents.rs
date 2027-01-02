@@ -457,7 +457,7 @@ pub fn manifest_tools() -> Value {
         {"name": "subagent_message", "direct": true,
          "label": "Messaged",
          "preview": "{name}\n{message|full}",
-         "description": "Message a child: steers a running run, resumes a finished one's session (agent_message analogue). Prefer this over a new spawn when an idle named child already holds the context. Inside a subagent, name any teammate working for the same chat, or 'parent' for whoever started you.",
+         "description": "Message a child: steers a running run, resumes a finished one's session (agent_message analogue). Prefer this over a new spawn when an idle named child already holds the context. The name 'team' reaches every subagent of this chat at once, and those that start later read it too. Inside a subagent, name any teammate working for the same chat, or 'parent' for whoever started you.",
          "parameters": {"type": "object", "properties": {
             "name": {"type": "string"}, "message": {"type": "string"},
             "attachments": {"type": "array", "items": {"type": "string"}, "description": "paths of images or files to send along (max 8)"}},
