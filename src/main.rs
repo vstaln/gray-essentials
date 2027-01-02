@@ -1261,6 +1261,12 @@ fn sidecar(enabled: Arc<parts::Parts>) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if std::env::args_os()
+        .next()
+        .is_some_and(|me| std::path::Path::new(&me).file_stem() == Some("crew".as_ref()))
+    {
+        return gray_comms::app::run(args);
+    }
     if let Some((folded, as_typed)) = args.first().and_then(|word| Folds::for_word(word)) {
         return (folded.main)(args[usize::from(!as_typed)..].to_vec());
     }
