@@ -25,6 +25,7 @@ mod prompt;
 mod recap;
 mod scaffold;
 mod secrets;
+mod self_memory;
 mod sessions;
 mod settings;
 mod setup;
@@ -236,6 +237,11 @@ const PARTS: &[parts::Part] = &[
         name: "scaffold",
         default: false,
         description: "opt-in per-model direct file and edit tools",
+    },
+    parts::Part {
+        name: "self-memory",
+        default: false,
+        description: "let the model clear old command output from its own context",
     },
     parts::Part {
         name: "sessions",
@@ -514,6 +520,9 @@ fn manifest(parts: &parts::Parts) -> Value {
     if parts.on("skills") {
         tools.extend(skills::tool_defs());
     }
+    if parts.on("self-memory") {
+        tools.push(self_memory::tool_def());
+    }
     let mut hooks: Vec<&str> = Vec::new();
     if parts.on("sessions")
         || parts.on("detect")
@@ -552,8 +561,11 @@ fn manifest(parts: &parts::Parts) -> Value {
     if parts.on("secrets") || parts.on("permissions") || parts.on("guard") {
         hooks.push("tool/before");
     }
-    if parts.on("secrets") || parts.on("guard") {
+    if parts.on("secrets") || parts.on("guard") || parts.on("self-memory") {
         hooks.push("tool/after");
+    }
+    if parts.on("self-memory") {
+        hooks.push("context/trim");
     }
     if ["skills", "secrets", "ambition", "customize", "check-work"]
         .iter()
@@ -995,6 +1007,18 @@ fn handle(
                 let seen = merge_after(params.clone(), result.clone());
                 result = merge_after(result, secrets::tool_after(&seen));
             }
+            if enabled.on("self-memory") {
+                let seen = merge_after(params.clone(), result.clone());
+                result = merge_after(result, self_memory::tool_after(&seen));
+            }
+            json!({"id": id, "result": result})
+        }
+        "context/trim" => {
+            let result = if enabled.on("self-memory") {
+                self_memory::context_trim(params)
+            } else {
+                json!({})
+            };
             json!({"id": id, "result": result})
         }
         "prompt/context" => {
@@ -1032,6 +1056,8 @@ fn handle(
                 skills::tool_call(name, params)
             } else if scaffold::is_tool(name) && enabled.on("scaffold") {
                 scaffold::tool_call(name, params)
+            } else if name == self_memory::TOOL_NAME && enabled.on("self-memory") {
+                self_memory::tool_call(params)
             } else {
                 json!({"content": format!("unknown tool: {name}"), "is_error": true})
             };

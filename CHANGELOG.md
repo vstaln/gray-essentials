@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.0] - 2027-01-02
+
+### Added
+- **The model can clear old command output from its own context.** It writes down what it still needs, and the rest is no longer sent to it, though it can read any of it back. A line under a command's output tells it when there is a lot to clear. This is off unless you turn it on with `gray plugin enable essentials/self-memory`. It does nothing on Claude models, which lose their earlier thinking when older messages change. Needs the Gray release after 0.3.0.
+
 ## [0.7.0] - 2026-12-27
 
 ### Added
