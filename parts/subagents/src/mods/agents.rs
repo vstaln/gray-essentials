@@ -21,7 +21,7 @@ use crate::{
 
 const COLLECT_MAX_WAIT_MS: u64 = 120_000;
 
-fn sanitize(s: &str) -> String {
+pub(crate) fn sanitize(s: &str) -> String {
     s.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '-' {
@@ -108,7 +108,7 @@ fn batch_items(tasks: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-fn job_record(rid: &str) -> Option<Value> {
+pub(crate) fn job_record(rid: &str) -> Option<Value> {
     let path = home()
         .ok()?
         .join("subagents")
@@ -394,6 +394,7 @@ pub fn is_subagent_tool(name: &str) -> bool {
             | "subagent_message"
             | "subagent_stop"
             | "subagent_note"
+            | "subagent_tasks"
     )
 }
 
@@ -408,6 +409,9 @@ pub fn handle_tool(params: &Value) -> (Value, Vec<Value>) {
         "subagent_message" => subagent_message(params, args),
         "subagent_stop" => subagent_stop(params, args),
         "subagent_note" => subagent_note(params, args),
+        "subagent_tasks" => {
+            crate::team_tasks::call(&session_id(params), args).map_err(|e| format!("{e:#}"))
+        }
         other => {
             return (
                 json!({"content": format!("unknown tool {other}"), "is_error": true}),
@@ -472,6 +476,7 @@ pub fn manifest_tools() -> Value {
          "parameters": {"type": "object", "properties": {
             "message": {"type": "string", "description": "≤512 chars"}},
          "required": ["message"]}},
+        crate::team_tasks::manifest(),
     ])
 }
 

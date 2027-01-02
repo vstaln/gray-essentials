@@ -264,3 +264,10 @@ subagent API (MIT-licensed; no prime-agent code is copied):
 - `subagent_stop {name}` — stop a run (foreign workers included).
 - `subagent_note {message}` — append to `~/.gray/subagents/notes/<sid>.md`
   and deliver upward via `host/say` when granted.
+- `subagent_tasks {action, …}` — one task list for a chat and its subagents, so
+  several of them can split a large job. `add` takes tasks and what each one
+  comes after, `take` gives the next ready task, `done` stores a result and
+  hands a subagent its next task with the results it builds on, `give_back`
+  frees a task with the reason, `list` shows everything. When an agent ends
+  with a task unfinished, the task is free again. The list is a file in
+  `$GRAY_HOME/subagents/tasks`.

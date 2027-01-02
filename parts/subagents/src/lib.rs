@@ -14,6 +14,8 @@ mod narrow;
 pub mod narrow_lib;
 mod panel;
 mod runs;
+#[path = "mods/team_tasks.rs"]
+mod team_tasks;
 pub mod widget;
 use std::{
     io::{self, BufRead, Write},
@@ -1090,7 +1092,7 @@ fn ppid_of(pid: u64) -> Option<u64> {
     proc_stat(pid)?.get(1)?.parse().ok()
 }
 
-fn start_ticks(pid: u64) -> Option<u64> {
+pub(crate) fn start_ticks(pid: u64) -> Option<u64> {
     proc_stat(pid)?.get(19)?.parse().ok()
 }
 
@@ -1999,14 +2001,20 @@ fn adopt_continued_runs(sid: &str) -> bool {
     let Some((source, before_ms)) = continued_from(sid) else {
         return true;
     };
-    backend(
+    let adopted = backend(
         "adopt",
         json!({"source": source, "before_ms": before_ms, "session": {"id": sid}}),
         None,
         None,
     )
-    .is_ok_and(|v| v["done"] == true)
+    .is_ok_and(|v| v["done"] == true);
+    if adopted {
+        let _ = team_tasks::follow_chat(&source, sid);
+    }
+    adopted
 }
+
+const TASKS_LINE: &str = "The chat and its subagents share one task list, subagent_tasks. When you are told to work from it, take a task, do it, and call done with what the others need to know; that gives you the next one. Add work you find that is on nobody's task, and give a task back with the reason when you cannot do it.";
 
 fn sidecar() -> Result<()> {
     let mut adoption_checked: Option<String> = None;
@@ -2054,7 +2062,7 @@ fn sidecar() -> Result<()> {
                     let text = std::env::var_os("GRAY_SUBAGENTS_RUN")
                         .and_then(|_| backend("context", json!({}), None, None).ok())
                         .and_then(|v| v["text"].as_str().map(str::to_owned));
-                    Ok(json!({"text": text.unwrap_or_default()}))
+                    Ok(json!({"text": format!("{}\n{TASKS_LINE}", text.unwrap_or_default())}))
                 } else {
                     let cwd = req["params"]["cwd"].as_str().unwrap_or("");
                     let session = req["params"].get("session").cloned().unwrap_or(json!({}));
