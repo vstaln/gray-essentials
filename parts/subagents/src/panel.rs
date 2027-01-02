@@ -130,18 +130,20 @@ struct Settings {
 }
 
 fn load_settings() -> Settings {
-    let v = settings(None, None, None, None).unwrap_or_else(|_| json!({}));
+    let v = settings(None, None, None, None, None).unwrap_or_else(|_| json!({}));
     let get = |k: &str| v[k].as_str().unwrap_or("").to_string();
     let cap = v["max_running"]
         .as_u64()
         .map(|n| n.to_string())
         .unwrap_or_default();
+    let limit = v["team_tokens"].as_u64().map(|n| n.to_string());
     Settings {
         fields: vec![
             ("model".into(), get("model")),
             ("effort".into(), get("effort")),
             ("context".into(), get("context")),
             ("max_running".into(), cap),
+            ("team_tokens".into(), limit.unwrap_or_default()),
         ],
         sel: 0,
         editing: false,
@@ -1059,6 +1061,7 @@ impl Panel {
             cap,
             blank(get("effort")),
             blank(get("context")),
+            blank(get("team_tokens")),
         ) {
             Ok(_) => self.status = Some("settings saved".into()),
             Err(e) => self.status = Some(format!("settings: {e:#}")),

@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Set how many tokens the subagents of one chat may use** with `gray subagents settings --team-tokens 20m`. At the limit they stop, keep their work, and can go on once you raise it. There is no limit unless you set one.
 - **Subagents can split a job from one task list.** The chat adds tasks and says which come after which; each subagent takes one, and finishing it hands over the next with the results it builds on. If a subagent stops halfway, its task is free again.
 - **Subagents are part of essentials.** `/subagents`, `gray subagents`, `gray narrow`, the agent tools, your settings and your past runs work as before. The separate `subagents` plugin is no longer needed; while it is installed, this part waits. Turn it off with `gray plugin disable essentials/subagents`.
 - **The `stats` plugin is part of essentials.** `/observe` shows a log of turns and tool calls, and `/stamps` shows how long they took. Both are off until you run `gray plugin enable essentials/observe` or `essentials/stamp`; if you had `stats`, updating turns them on for you. Its `/usage` and `/tokens` are `/cost` here, with the same numbers from the same files. Both records stayed empty in the old plugin, because it never asked Gray for the events; here they fill up.
