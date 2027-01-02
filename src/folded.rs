@@ -17,6 +17,16 @@ pub struct Folded {
 
 pub const ALL: &[Folded] = &[
     Folded {
+        name: "git",
+        words: &[],
+        default: false,
+        description: "snapshots, commits, merges and reviews with git",
+        leads: true,
+        manifest: gray_git::manifest,
+        main: gray_git::run,
+        idle: || false,
+    },
+    Folded {
         name: "connect",
         words: &[],
         default: false,
