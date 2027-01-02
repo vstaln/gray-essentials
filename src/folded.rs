@@ -17,6 +17,22 @@ pub struct Folded {
 
 pub const ALL: &[Folded] = &[
     Folded {
+        name: "context",
+        words: &[
+            "cacheopt",
+            "context-pin",
+            "include",
+            "dirty-guard",
+            "gh-issues",
+        ],
+        default: false,
+        description: "",
+        leads: false,
+        manifest: gray_context::manifest_now,
+        main: gray_context::run,
+        idle: || false,
+    },
+    Folded {
         name: "git",
         words: &[],
         default: false,
