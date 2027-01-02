@@ -1,6 +1,3 @@
-//!
-//! - `tool/before`        → plan (read-only gate).
-//!
 //! argv: `manifest` prints the merged manifest; `sidecar` / bare-on-a-pipe
 
 use std::collections::HashMap;
@@ -10,31 +7,17 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+mod host;
 mod parts;
 
 #[allow(dead_code)]
 #[path = "mods/goal/mod.rs"]
 mod goal;
-#[allow(dead_code)]
-#[path = "mods/gsd.rs"]
-mod gsd;
-#[allow(dead_code)]
-#[path = "mods/loop.rs"]
-mod r#loop;
 #[path = "mods/monitor.rs"]
 mod monitor;
 #[allow(dead_code)]
-#[path = "mods/plan.rs"]
-mod plan;
-#[allow(dead_code)]
-#[path = "mods/plannotator.rs"]
-mod plannotator;
-#[allow(dead_code)]
 #[path = "mods/todo.rs"]
 mod todo;
-#[allow(dead_code)]
-#[path = "mods/workflows.rs"]
-mod workflows;
 
 #[cfg(test)]
 static TEST_HOME: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -51,34 +34,9 @@ const PARTS: &[parts::Part] = &[
         description: "persistent goal checklists with an independent auditor",
     },
     parts::Part {
-        name: "loop",
-        default: false,
-        description: "scheduled and self-paced /loop iterations until a goal is done",
-    },
-    parts::Part {
         name: "monitor",
         default: false,
         description: "wakes the session on each line a background command prints",
-    },
-    parts::Part {
-        name: "gsd",
-        default: false,
-        description: "spec, plan, tasks loop in .gsd/: /gsd and the gsd_task tool",
-    },
-    parts::Part {
-        name: "workflows",
-        default: false,
-        description: "batch multi-agent workflow specs and /deep-research",
-    },
-    parts::Part {
-        name: "plan",
-        default: false,
-        description: "read-only plan mode: /plan",
-    },
-    parts::Part {
-        name: "plannotator",
-        default: false,
-        description: "annotated plan review: /plan-review and /plan-accept",
     },
 ];
 
@@ -151,15 +109,10 @@ fn manifest(parts: &parts::Parts) -> Value {
     let mut capabilities: Vec<Value> = Vec::new();
     let mut descriptions = serde_json::Map::new();
     let mut turn_local = serde_json::Map::new();
-    let enabled: [(&str, Value); 8] = [
+    let enabled: [(&str, Value); 3] = [
         ("todo", todo::manifest_todo()),
         ("goal", goal::manifest_goal()),
-        ("loop", r#loop::manifest_loop()),
         ("monitor", monitor::manifest_monitor()),
-        ("gsd", gsd::manifest_gsd()),
-        ("workflows", workflows::manifest_workflows()),
-        ("plan", plan::manifest_plan()),
-        ("plannotator", plannotator::manifest_plannotator()),
     ];
     for (name, m) in &enabled {
         if !parts.on(name) {
@@ -179,7 +132,7 @@ fn manifest(parts: &parts::Parts) -> Value {
         "name": "tasks",
         "version": env!("CARGO_PKG_VERSION"),
         "protocol": "2.0",
-        "description": "todos, goals, loops and multi-step drivers",
+        "description": "todos, goals and monitors",
         "sidecar_args": ["sidecar"],
         "tools": tools,
         "commands": commands,
@@ -189,7 +142,6 @@ fn manifest(parts: &parts::Parts) -> Value {
         "completion": completion,
         "hooks": hooks,
         "capabilities": capabilities,
-        "widget": parts.on("loop"),
         "pages": if parts.on("goal") { json!([goal::page::declared()]) } else { json!([]) },
         "composer_actions": if parts.on("goal") { json!([goal::page::action()]) } else { json!([]) },
         "parts": parts.manifest(PARTS),
@@ -200,12 +152,7 @@ fn manifest(parts: &parts::Parts) -> Value {
 enum Owner {
     Todo,
     Goal,
-    Loop,
     Monitor,
-    Gsd,
-    Workflows,
-    Plan,
-    Plannotator,
 }
 
 impl Owner {
@@ -213,12 +160,7 @@ impl Owner {
         match self {
             Owner::Todo => "todo",
             Owner::Goal => "goal",
-            Owner::Loop => "loop",
             Owner::Monitor => "monitor",
-            Owner::Gsd => "gsd",
-            Owner::Workflows => "workflows",
-            Owner::Plan => "plan",
-            Owner::Plannotator => "plannotator",
         }
     }
 }
@@ -227,9 +169,7 @@ fn tool_owner(name: &str) -> Option<Owner> {
     match name {
         "todo" => Some(Owner::Todo),
         goal::TOOL_NAME => Some(Owner::Goal),
-        "loop_done" | "loop_wakeup" | "loop_task" | "loop_learn" => Some(Owner::Loop),
         "monitor" => Some(Owner::Monitor),
-        "gsd_task" => Some(Owner::Gsd),
         _ => None,
     }
 }
@@ -238,12 +178,7 @@ fn command_owner(name: &str) -> Option<Owner> {
     match name {
         "/todos" => Some(Owner::Todo),
         "/goal" => Some(Owner::Goal),
-        "/loop" => Some(Owner::Loop),
         "/monitor" => Some(Owner::Monitor),
-        "/gsd" => Some(Owner::Gsd),
-        "/workflow" | "/workflows" | "workflows" | "/deep-research" => Some(Owner::Workflows),
-        "/plan" => Some(Owner::Plan),
-        "/plan-review" | "/plan-accept" => Some(Owner::Plannotator),
         _ => None,
     }
 }
@@ -271,47 +206,28 @@ fn joined(texts: Vec<String>) -> Value {
     }
 }
 
-fn dispatch(owner: Owner, req: &Value, ask: &mut Ask, link: &r#loop::HostLink) -> Option<Value> {
+fn dispatch(owner: Owner, req: &Value, ask: &mut Ask, link: &host::HostLink) -> Option<Value> {
     match owner {
         Owner::Todo => todo::handle_todo(req, ask).0,
         Owner::Goal => goal::wire::handle_goal(req).0,
-        Owner::Loop => r#loop::handle_loop(req, Some(link)).0,
         Owner::Monitor => monitor::handle_monitor(req, link),
-        Owner::Gsd => gsd::handle_gsd(req).0,
-        Owner::Plan => plan::handle_plan(req).0,
-        Owner::Workflows => workflows::handle_workflows(req),
-        Owner::Plannotator => plannotator::handle_plannotator(req),
     }
 }
 
 fn tasks_command(parts: &parts::Parts) -> String {
-    let rows: [(&str, &str); 8] = [
+    let rows: [(&str, &str); 3] = [
         ("todo", "/todos    per-project todo list (tool: todo)"),
         (
             "goal",
             "/goal     persistent goals + independent auditor (tool: goal)",
         ),
         (
-            "loop",
-            "/loop     scheduled and self-paced loops (loop_* tools)",
-        ),
-        (
             "monitor",
             "/monitor  wake the session on a command's output (tool: monitor)",
         ),
-        ("gsd", "/gsd      spec, plan, tasks loop (tool: gsd_task)"),
-        (
-            "workflows",
-            "/workflow batch multi-agent runs; /workflows, /deep-research",
-        ),
-        ("plan", "/plan     read-only planning mode"),
-        (
-            "plannotator",
-            "/plan-review, /plan-accept  annotated plan review",
-        ),
     ];
     let mut out = format!(
-        "gray-tasks {} — one sidecar, eight parts:",
+        "gray-tasks {} — the parts that are on:",
         env!("CARGO_PKG_VERSION")
     );
     for (name, row) in rows {
@@ -326,16 +242,13 @@ fn tasks_command(parts: &parts::Parts) -> String {
 fn handle(
     req: &Value,
     ask: &mut Ask,
-    link: &r#loop::HostLink,
+    link: &host::HostLink,
     parts: &parts::Parts,
 ) -> (Option<Value>, bool) {
     let id = req.get("id").cloned();
     let method = req.get("method").and_then(Value::as_str).unwrap_or("");
     let params = req.get("params").cloned().unwrap_or(Value::Null);
     let Some(id) = id else {
-        if (method == "event/notify" || method == "plugin/shutdown") && parts.on("loop") {
-            let _ = r#loop::handle_loop(req, Some(link));
-        }
         if method == "event/notify"
             && params.get("type").and_then(Value::as_str) == Some("turn_end")
             && parts.on("goal")
@@ -360,7 +273,7 @@ fn handle(
     handle_inner(req, method, &params, id, ask, link, parts)
 }
 
-fn push_goal_status(link: &r#loop::HostLink, params: &Value) {
+fn push_goal_status(link: &host::HostLink, params: &Value) {
     let sid = params["session"]["id"].as_str().unwrap_or("");
     let Ok(home) = goal::gray_home() else {
         return;
@@ -385,7 +298,7 @@ fn handle_inner(
     params: &Value,
     id: Value,
     ask: &mut Ask,
-    link: &r#loop::HostLink,
+    link: &host::HostLink,
     parts: &parts::Parts,
 ) -> (Option<Value>, bool) {
     let params = params.clone();
@@ -396,12 +309,6 @@ fn handle_inner(
             if parts.on("goal") {
                 collect_text(&mut texts, goal::wire::handle_goal(req).0);
             }
-            if parts.on("workflows") {
-                collect_text(&mut texts, workflows::handle_workflows(req));
-            }
-            if parts.on("plannotator") {
-                collect_text(&mut texts, plannotator::handle_plannotator(req));
-            }
             joined(texts)
         }
         "agent/before_start" => {
@@ -410,20 +317,7 @@ fn handle_inner(
             if parts.on("goal") {
                 collect_text(&mut texts, goal::wire::handle_goal(req).0);
             }
-            if parts.on("loop") {
-                collect_text(&mut texts, r#loop::handle_loop(req, Some(link)).0);
-            }
-            if parts.on("plan") {
-                collect_text(&mut texts, plan::handle_plan(req).0);
-            }
             joined(texts)
-        }
-        "tool/before" => {
-            if parts.on("plan") {
-                let (reply, _) = plan::handle_plan(req);
-                return (reply, false);
-            }
-            json!({ "decision": "allow" })
         }
         "tool/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
@@ -472,10 +366,8 @@ fn sidecar(parts: &parts::Parts) -> std::io::Result<()> {
     let stdout = Arc::new(Mutex::new(std::io::stdout()));
     let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
     let counter = Arc::new(Mutex::new(0u64));
-    let link = r#loop::HostLink {
+    let link = host::HostLink {
         out: stdout.clone(),
-        pending: pending.clone(),
-        counter: counter.clone(),
     };
 
     let (work_tx, work_rx) = mpsc::channel::<Value>();
@@ -559,21 +451,6 @@ fn part_cli(part: &str, args: &[String], parts: &parts::Parts) -> std::io::Resul
             }
             Ok(())
         }
-        "loop" => {
-            std::process::exit(r#loop::loop_cli(args));
-        }
-        "workflows" => {
-            let mut argv = vec!["gray-workflows".to_string()];
-            argv.extend(args.iter().cloned());
-            match workflows::main_workflows(argv) {
-                Ok(()) => Ok(()),
-                Err(e) => {
-                    eprintln!("{e:#}");
-                    std::process::exit(1);
-                }
-            }
-        }
-        "plannotator" => plannotator::main_plannotator(args),
         other => {
             eprintln!(
                 "gray-tasks {other} has no CLI — it answers the sidecar wire only (tools and slash commands stay as in gray-{other})"
@@ -586,7 +463,7 @@ fn part_cli(part: &str, args: &[String], parts: &parts::Parts) -> std::io::Resul
 
 fn usage(parts: &parts::Parts) -> String {
     let mut out = format!(
-        "gray-tasks {} — one sidecar for todo, goal, loop, monitor, gsd, workflows, plan and plannotator.\n\
+        "gray-tasks {} — one sidecar for todo, goal and monitor.\n\
          They are parts of Essentials: switch them with `gray plugin parts essentials`.\n\n\
          Parts:",
         env!("CARGO_PKG_VERSION")
@@ -600,7 +477,7 @@ fn usage(parts: &parts::Parts) -> String {
         ));
     }
     out.push_str(
-        "\n\nUsage: gray tasks <part> <args…>   (goal, loop, workflows, plannotator)\n\
+        "\n\nUsage: gray tasks <part> <args…>   (goal)\n\
          \x20      gray tasks manifest        print the merged manifest\n\
          \x20      gray tasks sidecar         run the sidecar (default on a pipe)",
     );
@@ -614,10 +491,8 @@ pub fn manifest_now() -> Value {
 fn start(args: Vec<String>) -> std::io::Result<()> {
     let parts = parts::Parts::load("essentials", PARTS);
     let mut args = args;
-    match args.first().map(String::as_str) {
-        Some("orchestrate") => args.insert(0, "workflows".to_string()),
-        Some("audit-run") => args.insert(0, "goal".to_string()),
-        _ => {}
+    if args.first().is_some_and(|word| word == "audit-run") {
+        args.insert(0, "goal".to_string());
     }
     match args.first().map(String::as_str) {
         Some("manifest") => {
@@ -625,14 +500,6 @@ fn start(args: Vec<String>) -> std::io::Result<()> {
             Ok(())
         }
         Some("sidecar") => sidecar(&parts),
-        Some("widget") => {
-            if parts.on("loop") {
-                r#loop::widget();
-            } else {
-                eprintln!("the loop part is off — no widget to draw");
-            }
-            Ok(())
-        }
         Some(part) if PARTS.iter().any(|p| p.name == part) => {
             if parts.on(part) {
                 part_cli(part, &args[1..], &parts)
@@ -669,23 +536,6 @@ pub fn run(args: Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn manifest_with_only_loop_enabled_claims_turn_end() {
-        let parts = parts::Parts::from_enabled(&["loop"], PARTS);
-        let m = manifest(&parts);
-        let hooks: Vec<&str> = m["hooks"]
-            .as_array()
-            .expect("hooks array")
-            .iter()
-            .filter_map(Value::as_str)
-            .collect();
-        assert!(
-            hooks.contains(&"turn_end"),
-            "expected merged manifest with only loop enabled to claim turn_end, got {hooks:?}"
-        );
-        assert!(hooks.contains(&"agent/before_start"));
-    }
 
     #[test]
     fn kanban_is_gone_and_a_saved_switch_for_it_does_no_harm() {
