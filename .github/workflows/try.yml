@@ -1,0 +1,28 @@
+name: try
+on:
+  push:
+    branches: [try-create]
+permissions:
+  contents: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: essentials}
+      - uses: actions/checkout@v4
+        with: {repository: vstaln/gray, ref: steer-own-chat, path: gray}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            essentials
+            gray
+      - run: cargo build --locked
+        working-directory: essentials
+      - run: cargo build --locked -p gray --bin gray
+        working-directory: gray
+      - run: timeout 300 python3 essentials/try/drive.py
