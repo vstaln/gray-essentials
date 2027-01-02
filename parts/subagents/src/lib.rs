@@ -356,6 +356,7 @@ pub(crate) fn backend(
         "elif action=='view': result=ns['view_transcript'](args.get('run_id'),args.get('lines'),args.get('fetch',True))\n",
         "elif action=='stop': result=ns['stop_job'](args.get('run_id'),(args.get('session') or {}).get('id',''),bool(args.get('global')))\n",
         "elif action=='steer': result=ns['steer_job'](args['run_id'],args['message'],(args.get('session') or {}).get('id',''),bool(args.get('files')))\n",
+        "elif action=='wake': result=ns['wake_run'](args['run_id'],args['message'])\n",
         "elif action=='set': result=ns['set_run'](args['run_id'],args.get('model'),args.get('effort'),(args.get('session') or {}).get('id',''))\n",
         "elif action=='adopt': result=ns['adopt_runs'](args['source'],args['session']['id'],args.get('before_ms'))\n",
         "elif action=='context': result={'text':ns['completion_notices'](args.get('cwd'),(args.get('session') or {}).get('id',''),True,args.get('runs'))}\n",
@@ -2224,6 +2225,9 @@ fn start(args: Vec<String>) -> Result<()> {
     }
     if argv.len() > 1 && argv[1] == "panel" {
         return panel::run();
+    }
+    if argv.len() == 3 && argv[1] == "hand-out" {
+        return team_tasks::hand_out_for(&argv[2]);
     }
     if argv.len() > 1 && (argv[1] == "narrow" || argv[1] == "plan") {
         let args = if argv[1] == "narrow" {

@@ -271,6 +271,8 @@ subagent API (MIT-licensed; no prime-agent code is copied):
   several of them can split a large job. `add` takes tasks and what each one
   comes after, `take` gives the next ready task, `done` stores a result and
   hands a subagent its next task with the results it builds on, `give_back`
-  frees a task with the reason, `list` shows everything. When an agent ends
-  with a task unfinished, the task is free again. The list is a file in
+  frees a task with the reason, `list` shows everything. A subagent that finds
+  nothing ready ends its turn and is woken with a task of its own once one is.
+  One that ends with a task unfinished is reminded once, and after that the
+  task is free again. Stopping a run wakes nobody. The list is a file in
   `$GRAY_HOME/subagents/tasks`.

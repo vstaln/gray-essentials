@@ -77,3 +77,6 @@ gray subagents settings [--model PROVIDER/MODEL] [--effort LEVEL]
   large job, `add` the tasks with what each comes `after`, then spawn
   subagents and tell them to work from the list. Finishing one with `done`
   gives the next, with the results it builds on.
+- One that finds no task ready ends its turn and is woken when one is, so do
+  not poll the list. One that stops with a task unfinished is reminded once;
+  after that the task goes to someone else.
